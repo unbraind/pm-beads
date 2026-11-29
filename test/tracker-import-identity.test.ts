@@ -20,7 +20,8 @@ test("the complete tracker has unique import owners and retains both PR 194 deli
   for (const item of snapshot.items) githubOwnedIdentityKeys(item, snapshot);
   for (const [, id] of deliveryRecords) {
     const item = snapshot.byId.get(id);
-    assert.equal(item?.status, "closed");
+    assert.ok(item, `Missing delivery record ${id}`);
+    assert.equal(item.status, "closed");
     assert.ok(item.tags?.includes("gh:" + identity));
     assert.match(String(item.close_reason), /Delivered by #194\b/);
     assert.ok(!snapshot.claimants.get(identity)?.has(id));
@@ -62,7 +63,7 @@ test("gated import creates a separate PR 194 mirror and replay preserves every i
   }
   git("init", "--quiet");
   git("add", "--", ...fixture);
-  git("-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "-qm", "Delivery records");
+  git("-c", "user.name=unbrained", "-c", "user.email=1153461+unbraind@users.noreply.github.com", "commit", "--no-gpg-sign", "-qm", "Delivery records");
 
   const pr: GhIssue = {
     number: 194, title: "Dependency update", body: "", state: "closed", labels: [],
