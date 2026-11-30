@@ -45,7 +45,7 @@
     "release:alert": "bash scripts/alert-on-release-failure.sh"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@unbrained/pm-cli": "2026.11.23",
     "pm-changelog": "2026.11.20",
     "pm-github": "2026.11.25",
