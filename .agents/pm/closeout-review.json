@@ -1,0 +1,270 @@
+{
+  "needs_review": [
+    {
+      "item": "pm-beads-4kw8",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-51fi",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-c6sb",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-github-be8d2d927676-192",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-github-be8d2d927676-204",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-github-be8d2d927676-220",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-np1y",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-qwvf",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-release-caller-rollout",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-sdk-host-1123",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-u3oy",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-v9r1",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-w90u",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    },
+    {
+      "item": "pm-beads-z4k0",
+      "action": "needs_review",
+      "candidates": [
+        64
+      ],
+      "missing_evidence": [
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "GitHub GET /repos/unbraind/pm-beads/pulls/64 failed; verify token read access and retry: HTTP 422"
+        },
+        {
+          "pr": 64,
+          "code": "head_evidence_unavailable",
+          "reason": "Commit delivery evidence unavailable or incomplete."
+        }
+      ]
+    }
+  ]
+}
