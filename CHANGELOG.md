@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.6 - 2026-12-06
+
+### Dependencies
+
+- Bump tar and @unbrained/pm-cli ([#261](https://github.com/unbraind/pm-beads/pull/261))
+- Bump the pm-github-workflows group with 2 updates ([#264](https://github.com/unbraind/pm-beads/pull/264))
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#265](https://github.com/unbraind/pm-beads/pull/265))
+
 ## 2026.12.4 - 2026-12-04
 
 ### Dependencies
