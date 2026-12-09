@@ -1,12 +1,13 @@
 /** Compare immutable baseline and candidate builds on read-only public tracker copies without git. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PmClient } from "@unbrained/pm-cli/sdk";
 import { pmItemToBead, type PmItem } from "../index.ts";
+
+import { fingerprint, permissions } from "./support/public-tracker.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const [sourceDirectory = root, repository = "unbraind/pm-beads", baselineRef = "5563525"] = process.argv.slice(2);
@@ -17,25 +18,6 @@ const sourceHead = git(sourceDirectory, ["rev-parse", "origin/main"]);
 const trackerTree = git(sourceDirectory, ["rev-parse", `${sourceHead}:.agents/pm`]);
 const baselineHead = git(root, ["rev-parse", baselineRef]);
 
-/** Recursively fingerprint this bounded scratch tracker, including file names and bytes. */
-async function digest(directory: string): Promise<string> {
-  const hash = createHash("sha256");
-  for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-    hash.update(entry.name);
-    hash.update(entry.isDirectory() ? await digest(join(directory, entry.name)) : await readFile(join(directory, entry.name)));
-  }
-  return hash.digest("hex");
-}
-
-/** Set or lift read-only permissions only in the disposable validation tree. */
-async function permissions(directory: string, readonly: boolean): Promise<void> {
-  if (!readonly) await chmod(directory, 0o700);
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) await permissions(join(directory, entry.name), readonly);
-    else if (!entry.isSymbolicLink()) await chmod(join(directory, entry.name), readonly ? 0o400 : 0o600);
-  }
-  if (readonly) await chmod(directory, 0o500);
-}
 
 try {
   assert.equal(JSON.parse(execFileSync("gh", ["api", `repos/${repository}`], { encoding: "utf8" })).private, false);
@@ -81,8 +63,8 @@ try {
   await symlink(join(root, "node_modules", ".bin", "pm"), join(bin, "pm"));
   const env = { ...process.env, PATH: bin, GIT_CEILING_DIRECTORIES: scratch, PM_NO_EXTENSIONS: "1" };
   execFileSync(process.execPath, [join(root, "node_modules", "@unbrained", "pm-cli", "dist", "cli.js"), "--path", pmRoot, "--no-extensions", "list", "--all", "--full", "--strict-read", "--no-truncate", "--json"], { cwd: source, env, maxBuffer: 64 * 1024 * 1024 });
-  await permissions(pmRoot, true);
-  const before = await digest(pmRoot);
+  await permissions(pmRoot, true, true);
+  const before = await fingerprint(pmRoot);
   /** Run a build in a distinct process with no git available or discoverable. */
   function run(build: string): Record<string, unknown> {
     const output = execFileSync(process.execPath, [join(build, "test", "fixtures", "sdk-differential-read.ts"), pmRoot, input], { cwd: source, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -100,9 +82,9 @@ try {
     else if (!old.accepted) assert.match(current.message!, /Refusing unverifiable `pm list --all` answer/);
   }
   assert.deepEqual(intentionalDifferences.map(value => value.name), ["missingScope", "unknownFilter", "runtimeFilter", "excludedTerminal", "uncheckedSource", "rowCeiling", "appliedLimit", "fieldSubset", "missingFieldsReceipt", "readSession", "trimmedDuplicate"]);
-  assert.equal(await digest(pmRoot), before);
+  assert.equal(await fingerprint(pmRoot), before);
   assert.equal(git(sourceDirectory, ["rev-parse", `${sourceHead}:.agents/pm`]), trackerTree);
   console.log(JSON.stringify({ repository, sourceHead, trackerTree, baselineHead, items: full.items.length, equalOutputs: Object.keys(candidate), receipts: Object.keys(cases).length, intentionalDifferences, refusedDiagnosticsUseSdkFindings: true, nonGit: true, gitAbsentFromPath: true, readOnly: true, trackerDigest: before, unchanged: true }, null, 2));
 } finally {
-  await permissions(scratch, false); await rm(scratch, { recursive: true, force: true });
+  await permissions(scratch, false, true); await rm(scratch, { recursive: true, force: true });
 }

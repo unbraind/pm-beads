@@ -30,6 +30,17 @@ const declaredDrivers = [
   ...new Set([...readFileSync(join(root, ".gitattributes"), "utf8").matchAll(/\bmerge=([\w-]+)/g)].map((match) => match[1])),
 ].filter((driver) => !["text", "binary", "union"].includes(driver)).sort();
 
+/** Create the git worktree files common to merge-launcher fixtures. */
+function checkoutFiles(parent: string, name: string): string {
+  const directory = join(parent, name);
+  mkdirSync(join(directory, ".agents", "pm"), { recursive: true });
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: directory }).status, 0);
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ name, type: "module" }));
+  copyFileSync(join(root, ".gitattributes"), join(directory, ".gitattributes"));
+  copyFileSync(join(root, ".agents", "pm", "settings.json"), join(directory, ".agents", "pm", "settings.json"));
+  return directory;
+}
+
 /**
  * Create a consumer checkout: a fresh Git repository carrying this
  * repository's `.gitattributes` and tracker settings. `pmOps` selects what
@@ -38,12 +49,7 @@ const declaredDrivers = [
  * package link left by a broken install.
  */
 function checkout(name: string, pmOps: "absent" | "pinned" | "stale" | "broken"): string {
-  const directory = join(scratch, name);
-  mkdirSync(join(directory, ".agents", "pm"), { recursive: true });
-  assert.equal(spawnSync("git", ["init", "-q"], { cwd: directory }).status, 0);
-  writeFileSync(join(directory, "package.json"), JSON.stringify({ name, type: "module" }));
-  copyFileSync(join(root, ".gitattributes"), join(directory, ".gitattributes"));
-  copyFileSync(join(root, ".agents", "pm", "settings.json"), join(directory, ".agents", "pm", "settings.json"));
+  const directory = checkoutFiles(scratch, name);
   if (pmOps === "pinned") {
     mkdirSync(join(directory, "node_modules"));
     symlinkSync(join(root, "node_modules", "pm-ops"), join(directory, "node_modules", "pm-ops"), "dir");
@@ -132,12 +138,7 @@ test("an unreadable pm-ops lookup path fails instead of being treated as absent"
   const parent = join(scratch, "unreadable-parent");
   mkdirSync(parent);
   writeFileSync(join(parent, "node_modules"), "not a directory");
-  const directory = join(parent, "unreadable");
-  mkdirSync(join(directory, ".agents", "pm"), { recursive: true });
-  assert.equal(spawnSync("git", ["init", "-q"], { cwd: directory }).status, 0);
-  writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "unreadable", type: "module" }));
-  copyFileSync(join(root, ".gitattributes"), join(directory, ".gitattributes"));
-  copyFileSync(join(root, ".agents", "pm", "settings.json"), join(directory, ".agents", "pm", "settings.json"));
+  const directory = checkoutFiles(parent, "unreadable");
   const result = prepare(directory, hostPath);
   assert.notEqual(result.status, 0);
   assert.doesNotMatch(result.stderr, /skipping merge-driver install/);

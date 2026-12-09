@@ -1,23 +1,22 @@
 /** Real compiled CLI acceptance exercises host TOON/JSON rendering with no git executable. */
 import assert from 'node:assert/strict';
+import { installFixtureExtension, scratchTracker } from "./support/tracker.ts";
 import test from 'node:test';
-import { cp,mkdir,mkdtemp,rm,symlink,writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join,resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { PmClient, type PmClientFullMutationOptions } from '@unbrained/pm-cli/sdk';
+import type { PmClientFullMutationOptions } from '@unbrained/pm-cli/sdk';
 import { readLiveBeadsSnapshot,acknowledgeBeadsSnapshot,readBeadsAcknowledgement,planBeadsReconciliation,applyBeadsReconciliation,beadsAcknowledgementDigest } from '../reconcile.ts';
 import { ensureBeadIdentityField } from '../identity.ts';
 import { generateBeadsOutgoingDelta } from '../outgoing.ts';
 
 test('compiled outgoing command renders exact JSON and compact TOON and refuses a wrong base without git',async t=>{
-  const root=resolve(import.meta.dirname,'..'),dir=await mkdtemp(join(tmpdir(),'beads-outgoing-cli-'));t.after(()=>rm(dir,{recursive:true,force:true}));
-  const pmRoot=join(dir,'tracker'),extension=join(pmRoot,'extensions','pm-beads');
-  const client=new PmClient({pmRoot,noExtensions:true,author:'cli-test'});await client.init('outgoing');await ensureBeadIdentityField(client);
+  const root = resolve(import.meta.dirname, '..');
+  const { dir, pmRoot, client } = await scratchTracker(t, 'beads-outgoing-cli-', { author: 'cli-test', subdir: 'tracker', name: 'outgoing' });
+  await ensureBeadIdentityField(client);
   for(const id of ['é','e\u0301','A']){const options:PmClientFullMutationOptions={title:id,type:'Task',beadId:id};await client.create(options);}
-  await mkdir(extension,{recursive:true});
-  for(const entry of ['dist','manifest.json','package.json'])await cp(join(root,entry),join(extension,entry),{recursive:true});
-  await symlink(join(root,'node_modules'),join(extension,'node_modules'),'junction');
+  await installFixtureExtension(pmRoot, root, join(root, 'node_modules'));
   const live=await readLiveBeadsSnapshot(pmRoot);
   const base=await acknowledgeBeadsSnapshot(pmRoot,'team',live,'cli-test');
   await client.update(live[0].pmId,{title:'New',description:'large payload '.repeat(2000)});

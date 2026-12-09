@@ -7,6 +7,7 @@
  */
 
 import assert from "node:assert/strict";
+import { scratchTracker } from "./support/tracker.ts";
 import test from "node:test";
 
 import {
@@ -29,9 +30,8 @@ import {
   pmItemPassesFilter,
 } from "../index.ts";
 import {envelope, harness, jsonl, runCommand, runConfiguredImport, runExport, runImport, stubScenario} from "./helpers.ts";
-import { PmClient, isHostOutputSuppressed } from "@unbrained/pm-cli/sdk";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { isHostOutputSuppressed } from "@unbrained/pm-cli/sdk";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Exact alias → canonical-status pairs, driven from the mapStatus table so a
@@ -139,10 +139,7 @@ test("resolveImportInputFile skips non-string tokens and the values of known fla
 test("the configured importer falls back to the file key when args carry no positional", async t => {
   const ext = await harness();
   t.after(() => ext.deactivate());
-  const pmRoot = mkdtempSync(join(tmpdir(), "beads-configured-import-"));
-  t.after(() => rmSync(pmRoot, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot, author: "fixture", noExtensions: true });
-  await client.init("sample");
+  const { pmRoot, client } = await scratchTracker(t, "beads-configured-import-", { author: "fixture" });
   const file = join(pmRoot, "in.jsonl");
   writeFileSync(file, jsonl([{ id: "bd-opt", title: "Via option" }]), "utf-8");
   await assert.rejects(runImport(ext, { options: { file }, pmRoot }), { code: "unknown_option" });

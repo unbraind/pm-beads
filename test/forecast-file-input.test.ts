@@ -1,13 +1,12 @@
 import { testTime } from "./support/time.ts";
 /** Real process deadlines for forecast contract inputs, including FIFOs with no writer. */
+import { scratchTracker, installFixtureExtension } from "./support/tracker.ts";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFile, cp, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { appendFile, lstat, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PmClient } from "@unbrained/pm-cli/sdk";
 import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 import { forecastBeadsDialect, type BeadsProducerContract } from "../forecast.ts";
 
@@ -29,15 +28,9 @@ function forecastArgs(route: Route, file: string, pmRoot: string): string[] {
 }
 
 /** Seed an isolated real non-git tracker and retain its state for read-only assertions. */
-async function raceFixture(t: TestContext) {
-  const dir = await mkdtemp(join(tmpdir(), "beads-forecast-race-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const pmRoot = join(dir, "tracker"), client = new PmClient({ pmRoot, noExtensions: true, author: "forecast-test" });
-  await client.init("sample");
-  const extension = join(pmRoot, "extensions", "pm-beads");
-  await mkdir(extension, { recursive: true });
-  for (const entry of ["dist", "package.json", "manifest.json"]) await cp(join(root, entry), join(extension, entry), { recursive: true });
-  await symlink(join(root, "node_modules"), join(extension, "node_modules"), "junction");
+async function raceFixture(t: TestContext, prefix = "beads-forecast-race-") {
+  const { dir, pmRoot, client } = await scratchTracker(t, prefix, { author: "forecast-test", subdir: "tracker" });
+  await installFixtureExtension(pmRoot, root, join(root, "node_modules"));
   const before = (await client.listAllComplete()).items, settings = await readFile(join(pmRoot, "settings.json"));
   return { dir, pmRoot, client, before, settings };
 }
@@ -55,7 +48,7 @@ async function atReadBarrier(route: Route, file: string, dir: string, pmRoot: st
   child.stdout?.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
   child.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
   child.once("error", error => { failure = error; });
-  const closed = new Promise<number | null>(resolve => child.once("close", code => resolve(code)));
+  const closed = new Promise<number | null>(resolve => { child.once("close", code => resolve(code)); });
   const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, 30_000);
   let mutation: Promise<void> = Promise.resolve();
   child.on("message", message => {
@@ -64,7 +57,7 @@ async function atReadBarrier(route: Route, file: string, dir: string, pmRoot: st
       assert.equal(message, point);
       assert.equal(reached, 1);
       await mutate();
-      await new Promise<void>((resolve, reject) => child.send("continue", error => error ? reject(error) : resolve()));
+      await new Promise<void>((resolve, reject) => { child.send("continue", error => error ? reject(error) : resolve()); });
     })().catch(error => { failure = error; child.kill("SIGKILL"); });
   });
   try {
@@ -84,15 +77,7 @@ async function atReadBarrier(route: Route, file: string, dir: string, pmRoot: st
 
 for (const route of ["sdk", "json", "toon"] as const) {
   test(`${route} forecast rejects nonregular contracts without a writer and preserves regular-file semantics`, async t => {
-    const dir = await mkdtemp(join(tmpdir(), "beads-forecast-input-"));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    const pmRoot = join(dir, "tracker"), client = new PmClient({ pmRoot, noExtensions: true, author: "forecast-test" });
-    await client.init("sample");
-    const extension = join(pmRoot, "extensions", "pm-beads");
-    await mkdir(extension, { recursive: true });
-    for (const entry of ["dist", "package.json", "manifest.json"]) await cp(join(root, entry), join(extension, entry), { recursive: true });
-    await symlink(join(root, "node_modules"), join(extension, "node_modules"), "junction");
-    const before = (await client.listAllComplete()).items, settings = await readFile(join(pmRoot, "settings.json"));
+    const { dir, pmRoot, client, before, settings } = await raceFixture(t, "beads-forecast-input-");
     const regular = join(dir, "regular.json"), linkedRegular = join(dir, "linked-regular");
     const malformed = join(dir, "malformed.json"), oversized = join(dir, "oversized.json");
     const fifo = join(dir, "fifo"), linkedFifo = join(dir, "linked-fifo");

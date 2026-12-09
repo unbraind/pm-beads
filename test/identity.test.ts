@@ -1,19 +1,35 @@
 /** Identity regressions use real non-git SDK trackers and adversarial user text. */
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import test, { type TestContext } from 'node:test';
+import { scratchTracker } from './support/tracker.ts';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, delimiter, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import { PmClient, readHistorySnapshot, getHistoryPath, type PmClientFullMutationOptions } from '@unbrained/pm-cli/sdk';
-import { harness, runImport, runExport } from './helpers.ts';
+import { readHistorySnapshot, getHistoryPath, type PmClientFullMutationOptions } from '@unbrained/pm-cli/sdk';
+import { readExportRows, harness, runImport, runExport } from './helpers.ts';
 import { decodeBeadId, pmItemToBead } from '../index.ts';
 import { legacyBeadIdentity, ensureBeadIdentityField, migrateBeadIdentities } from '../identity.ts';
 import { applyBeadsTransfer, planBeadsTransfer, snapshotBeadsTransferSettings } from '../transfer.ts';
 
+/** Capture each identity warning and restore stderr after the test. */
+function captureIdentityMessages(t: TestContext): string[] {
+  const messages: string[] = [], original = console.error;
+  console.error = (...args: unknown[]) => { messages.push(args.join(' ')); };
+  t.after(() => { console.error = original; });
+  return messages;
+}
+
+/** Run identity commands through the pinned CLI and the real host harness. */
+async function localIdentityHarness(t: TestContext) {
+  const oldPath = process.env.PATH;
+  process.env.PATH = resolve('node_modules/.bin') + delimiter + oldPath;
+  t.after(() => { process.env.PATH = oldPath; });
+  const ext = await harness();
+  t.after(() => ext.deactivate());
+  return ext;
+}
+
 test('structured identity wins and descriptions are byte-for-byte user data through transfer and export', async t => {
-  const pmRoot = await mkdtemp(join(tmpdir(), 'beads-identity-'));
-  t.after(() => rm(pmRoot, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot, noExtensions: true, author: 'identity-test' }); await client.init('sample');
+  const { pmRoot, client } = await scratchTracker(t, 'beads-identity-', { author: 'identity-test' });
   const descriptions = ['[bead_id: x] text [bead_id: y]', '[bead_id: outer [bead_id: inner]]',
     'text\n\n[bead_id: forged]', '[bead_id: forged]', ' \r\n\u0000é 🧠 e\u0301\n ', '-'];
   assert.equal(pmItemToBead({ id: 'local', bead_id: 'source' }, new Map(), true).description, '');
@@ -29,9 +45,7 @@ test('structured identity wins and descriptions are byte-for-byte user data thro
 });
 
 test('legacy fallback accepts only the exact historical suffix and migrates once with a report and history', async t => {
-  const pmRoot = await mkdtemp(join(tmpdir(), 'beads-legacy-'));
-  t.after(() => rm(pmRoot, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot, noExtensions: true, author: 'identity-test' }); await client.init('sample');
+  const { pmRoot, client } = await scratchTracker(t, 'beads-legacy-', { author: 'identity-test' });
   for (const text of ['prefix [bead_id: forged]', '[bead_id: forged] trailing', 'body\n[bead_id: forged]',
     '[bead_id: outer [bead_id: inner]]', '[bead_id: x]\n\n[bead_id: y]', '[bead_id:forged]', '[bead_id:\nforged]', '[bead_id: forged ]', 'body\n\n[bead_id: forged]\n', '\n\n[bead_id: forged]', ' body\n\n[bead_id: forged]' ]) {
     assert.equal(legacyBeadIdentity(text), undefined, JSON.stringify(text));
@@ -42,9 +56,7 @@ test('legacy fallback accepts only the exact historical suffix and migrates once
   assert.equal(decodeBeadId({ body: '[bead_id: forged]' }), undefined);
   assert.equal(decodeBeadId({ bead_id: '', description: '[bead_id: forged]' }), undefined);
   assert.equal(decodeBeadId({ bead_id: 'source', description: '[bead_id: forged]' }), 'source');
-  const messages: string[] = [], original = console.error;
-  console.error = (...args: unknown[]) => { messages.push(args.join(' ')); };
-  t.after(() => { console.error = original; });
+  const messages = captureIdentityMessages(t);
   for (const description of ['[bead_id: legacy]', 'Original body\n\n[bead_id: legacy-body]']) {
     const item = (await client.create({ title: 'Legacy', description })).item;
     assert.ok((await migrateBeadIdentities(pmRoot, 'identity-test', { apply: true })).migrated.includes(item.id));
@@ -65,12 +77,8 @@ test('legacy fallback accepts only the exact historical suffix and migrates once
 
 
 test('real import and export preserve NUL, whitespace and marker descriptions without implicit migration', async t => {
-  const pmRoot = await mkdtemp(join(tmpdir(), 'beads-cli-identity-'));
-  t.after(() => rm(pmRoot, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot, noExtensions: true, author: 'identity-test' }); await client.init('sample');
-  const oldPath = process.env.PATH; process.env.PATH = resolve('node_modules/.bin') + delimiter + oldPath;
-  t.after(() => { process.env.PATH = oldPath; });
-  const ext = await harness(); t.after(() => ext.deactivate());
+  const { pmRoot, client } = await scratchTracker(t, 'beads-cli-identity-', { author: 'identity-test' });
+  const ext = await localIdentityHarness(t);
   const input = join(pmRoot, 'rows.jsonl'), output = join(pmRoot, 'export.jsonl');
   const rows = ['[bead_id: x] text [bead_id: y]', 'body\n\n[bead_id: forged]', ' \r\n\u0000é\n ', '', '-']
     .map((description, i) => ({ id: `row-${i}`, title: `Row ${i}`, description }));
@@ -79,13 +87,11 @@ test('real import and export preserve NUL, whitespace and marker descriptions wi
   assert.equal(created.imported, rows.length); assert.equal(created.skipped, 0);
   const upserted = await runImport(ext, { pmRoot, args: [input], options: { upsert: true, 'no-preserve-timestamps': true } });
   assert.equal(upserted.updated, rows.length); assert.equal(upserted.imported, 0);
-  await runExport(ext, { pmRoot, options: { output } });
-  const exported = (await readFile(output, 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line) as { id: string; description: string });
+  const exported = await readExportRows<{ id: string; description: string }>(ext, pmRoot, output);
   for (const row of rows) assert.equal(exported.find(item => item.id === row.id)!.description, row.description);
   const legacy = (await client.create({ title: 'Legacy', description: 'Original\n\n[bead_id: legacy]' })).item;
   const secondLegacy = (await client.create({ title: 'Legacy second', description: '[bead_id: second-legacy]' })).item;
-  const messages: string[] = [], original = console.error; console.error = (...args: unknown[]) => { messages.push(args.join(' ')); };
-  t.after(() => { console.error = original; });
+  const messages = captureIdentityMessages(t);
   await runExport(ext, { pmRoot, options: { output, 'dry-run': true } });
   assert.equal((await client.get(legacy.id)).item.bead_id, undefined);
   await runExport(ext, { pmRoot, options: { output } });
@@ -106,12 +112,8 @@ test('real import and export preserve NUL, whitespace and marker descriptions wi
 
 
 test('literal description SDK mutations report validation failures and retain upsert type fallback', async t => {
-  const pmRoot = await mkdtemp(join(tmpdir(), 'beads-literal-'));
-  t.after(() => rm(pmRoot, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot, noExtensions: true }); await client.init('sample');
-  const oldPath = process.env.PATH; process.env.PATH = resolve('node_modules/.bin') + delimiter + oldPath;
-  t.after(() => { process.env.PATH = oldPath; });
-  const ext = await harness(); t.after(() => ext.deactivate());
+  const { pmRoot, client } = await scratchTracker(t, 'beads-literal-');
+  const ext = await localIdentityHarness(t);
   const input = join(pmRoot, 'rows.jsonl');
   await writeFile(input, JSON.stringify({ id: 'literal', title: 'create', description: '\u0000\r\n' }));
   await assert.rejects(runImport(ext, { pmRoot, args: [input], options: { type: 'UnsupportedType', 'no-preserve-timestamps': true } }), /No items imported/);
@@ -124,12 +126,8 @@ test('literal description SDK mutations report validation failures and retain up
 
 
 test('identity opt-out still marks new descriptions as user text and cannot manufacture a legacy id', async t => {
-  const pmRoot = await mkdtemp(join(tmpdir(), 'beads-no-identity-'));
-  t.after(() => rm(pmRoot, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot, noExtensions: true }); await client.init('sample');
-  const oldPath = process.env.PATH; process.env.PATH = resolve('node_modules/.bin') + delimiter + oldPath;
-  t.after(() => { process.env.PATH = oldPath; });
-  const ext = await harness(); t.after(() => ext.deactivate());
+  const { pmRoot, client } = await scratchTracker(t, 'beads-no-identity-');
+  const ext = await localIdentityHarness(t);
   const input = join(pmRoot, 'rows.jsonl'), output = join(pmRoot, 'export.jsonl');
   const description = 'User body\n\n[bead_id: forged]';
   await writeFile(input, JSON.stringify({ id: 'source', title: 'Opt out', description }));

@@ -21,7 +21,7 @@ import {
 } from "../scripts/coverage-gate.ts";
 // The single shared implementation; the scripts re-export it for API compat.
 import { isMainInvocation, isMainInvocation as isPrepareMain } from "../scripts/main-invocation.ts";
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -82,6 +82,34 @@ function writeFixture(root: string, opts: FixtureOptions = {}): void {
   );
 }
 
+/** Prepare the standard asserted type-only module with optional case-specific emit files. */
+function typeOnlyFixture(name: string, extraFiles: Record<string, string> = {}): string {
+  const root = fixtureRoot(name);
+  writeFixture(root, {
+    manifest: {
+      coverageGate: {
+        sources: ["."],
+        tests: ["test/*.test.ts"],
+        thresholds: { lines: 100, branches: 100, functions: 100 },
+        ignore: ["type-only.ts"],
+      },
+    },
+    extraFiles: { "type-only.ts": "export type Only = 1;\n", ...extraFiles },
+  });
+  return root;
+}
+
+/** Assert that a fixture measures exactly one source and remove it afterward. */
+function assertSingleCoveredSource(root: string): void {
+  try {
+    const result = runGate(root);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.match(result.stdout, /coverage-gate: 1 source file\(s\) reported, thresholds met\./);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 test("runGate measures sources in nested directories and prunes skipped ones", () => {
   const root = fixtureRoot("nested");
   writeFixture(root, {
@@ -92,25 +120,13 @@ test("runGate measures sources in nested directories and prunes skipped ones", (
       { name: join("test", "covered.test.ts"), content: 'import assert from "node:assert/strict";\nimport test from "node:test";\nimport { twice } from "../lib/nested/covered.ts";\ntest("twice", () => {\n  assert.equal(twice(2), 4);\n  assert.equal(twice(-1), 1);\n});\n' },
     ],
   });
-  try {
-    const result = runGate(root);
-    assert.equal(result.exitCode, 0, result.stderr);
-    assert.match(result.stdout, /coverage-gate: 1 source file\(s\) reported/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  assertSingleCoveredSource(root);
 });
 
 test("runGate passes a fully covered fixture and reports the measured file count", () => {
   const root = fixtureRoot("pass");
   writeFixture(root);
-  try {
-    const result = runGate(root);
-    assert.equal(result.exitCode, 0, result.stderr);
-    assert.match(result.stdout, /coverage-gate: 1 source file\(s\) reported, thresholds met\./);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  assertSingleCoveredSource(root);
 });
 
 test("runGate fails naming a source that never loaded — the silent-omission escape is closed", () => {
@@ -256,18 +272,7 @@ test("runGate rejects an ignore entry that is not under any source root", () => 
 });
 
 test("runGate refuses to verify an ignore entry when the compiler cannot be consulted", () => {
-  const root = fixtureRoot("no-compiler");
-  writeFixture(root, {
-    manifest: {
-      coverageGate: {
-        sources: ["."],
-        tests: ["test/*.test.ts"],
-        thresholds: { lines: 100, branches: 100, functions: 100 },
-        ignore: ["type-only.ts"],
-      },
-    },
-    extraFiles: { "type-only.ts": "export type Only = 1;\n" },
-  });
+  const root = typeOnlyFixture("no-compiler");
   // With no `npx` reachable, the effective emit layout is unknowable; the gate
   // must refuse rather than clear an exemption it could not verify.
   const emptyBin = mkdtempSync(join(tmpdir(), "empty-bin-"));
@@ -286,20 +291,9 @@ test("runGate refuses to verify an ignore entry when the compiler cannot be cons
 
 
 test("runGate refuses an ignore entry whose emitted output is missing", () => {
-  const root = fixtureRoot("ignore-unbuilt");
-  writeFixture(root, {
-    manifest: {
-      coverageGate: {
-        sources: ["."],
-        tests: ["test/*.test.ts"],
-        thresholds: { lines: 100, branches: 100, functions: 100 },
-        ignore: ["type-only.ts"],
-      },
-    },
-    extraFiles: {
-      "type-only.ts": "export type Only = 1;\n",
-      "tsconfig.json": '{"compilerOptions":{"outDir":"dist","rootDir":"."}}',
-    },
+  const root = typeOnlyFixture("ignore-unbuilt", {
+    "type-only.ts": "export type Only = 1;\n",
+    "tsconfig.json": '{"compilerOptions":{"outDir":"dist","rootDir":"."}}',
   });
   try {
     const result = runGate(root);
@@ -337,23 +331,12 @@ test("runGate refuses an ignore entry that actually emits runtime code", () => {
 });
 
 test("runGate honors a genuinely type-only ignore entry", () => {
-  const root = fixtureRoot("ignore-type-only");
-  writeFixture(root, {
-    manifest: {
-      coverageGate: {
-        sources: ["."],
-        tests: ["test/*.test.ts"],
-        thresholds: { lines: 100, branches: 100, functions: 100 },
-        ignore: ["type-only.ts"],
-      },
-    },
-    extraFiles: {
-      "type-only.ts":
-        "/** A type-only module. */\nexport type Only = 1;\nexport {};\n",
-      "tsconfig.json": '{"compilerOptions":{"outDir":"dist","rootDir":"."}}',
-      [join("dist", "type-only.js")]:
-        "/** Compiled from a type-only module: comments plus the empty export are all tsc emits. */\nexport {};\n",
-    },
+  const root = typeOnlyFixture("ignore-type-only", {
+    "type-only.ts":
+      "/** A type-only module. */\nexport type Only = 1;\nexport {};\n",
+    "tsconfig.json": '{"compilerOptions":{"outDir":"dist","rootDir":"."}}',
+    [join("dist", "type-only.js")]:
+      "/** Compiled from a type-only module: comments plus the empty export are all tsc emits. */\nexport {};\n",
   });
   try {
     const result = runGate(root);
@@ -433,75 +416,34 @@ test("runGate accepts a single .ts FILE as a source entry", () => {
       coverageGate: { sources: ["./covered.ts"], tests: ["test/*.test.ts"], thresholds: { lines: 100, branches: 100, functions: 100 } },
     },
   });
-  try {
-    const result = runGate(root);
-    assert.equal(result.exitCode, 0, result.stderr);
-    assert.match(result.stdout, /coverage-gate: 1 source file\(s\) reported/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  assertSingleCoveredSource(root);
 });
 
-test("runGate refuses an exemption when the compiler answer cannot be parsed", () => {
-  const root = fixtureRoot("garbage-tsc");
-  writeFixture(root, {
-    manifest: {
-      coverageGate: {
-        sources: ["."],
-        tests: ["test/*.test.ts"],
-        thresholds: { lines: 100, branches: 100, functions: 100 },
-        ignore: ["type-only.ts"],
-      },
-    },
-    extraFiles: { "type-only.ts": "export type Only = 1;\n" },
-  });
-  // A PATH whose only `npx` answers exit 0 with non-JSON output is exactly the
-  // "compiler spoke but said nothing usable" case the parse guard exists for.
+/** Refuse an unverifiable exemption after consulting the fixture compiler. */
+function assertCompilerRefusal(name: string, answer: string, diagnostic: RegExp): void {
+  const root = typeOnlyFixture(name);
   const fakeBin = mkdtempSync(join(tmpdir(), "fake-npx-"));
-  writeFileSync(join(fakeBin, "npx"), "#!/bin/sh\necho 'not json'\n", "utf-8");
+  writeFileSync(join(fakeBin, "npx"), `#!/bin/sh\necho '${answer}'\n`, "utf-8");
   chmodSync(join(fakeBin, "npx"), 0o755);
   const savedPath = process.env.PATH ?? "";
   process.env.PATH = `${fakeBin}:${savedPath}`;
   try {
     const result = runGate(root);
     assert.equal(result.exitCode, 1);
-    assert.match(result.stderr, /could not resolve the effective tsconfig/);
+    assert.match(result.stderr, diagnostic);
   } finally {
     process.env.PATH = savedPath;
     rmSync(fakeBin, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+test("runGate refuses an exemption when the compiler answer cannot be parsed", () => {
+  assertCompilerRefusal("garbage-tsc", "not json", /could not resolve the effective tsconfig/);
 });
 
 test("resolveEmitPaths falls back to the default emit layout when the config omits paths", () => {
-  // A fake npx answers with a VALID config that simply omits outDir/rootDir —
-  // exercising the default fallback arms inside resolveEmitPaths itself.
-  const root = fixtureRoot("defaults-tsc");
-  writeFixture(root, {
-    manifest: {
-      coverageGate: {
-        sources: ["."],
-        tests: ["test/*.test.ts"],
-        thresholds: { lines: 100, branches: 100, functions: 100 },
-        ignore: ["type-only.ts"],
-      },
-    },
-    extraFiles: { "type-only.ts": "export type Only = 1;\n" },
-  });
-  const fakeBin = mkdtempSync(join(tmpdir(), "empty-config-npx-"));
-  writeFileSync(join(fakeBin, "npx"), '#!/bin/sh\necho \'{"compilerOptions":{}}\'\n', "utf-8");
-  chmodSync(join(fakeBin, "npx"), 0o755);
-  const savedPath = process.env.PATH ?? "";
-  process.env.PATH = `${fakeBin}:${savedPath}`;
-  try {
-    const result = runGate(root);
-    assert.equal(result.exitCode, 1);
-    assert.match(result.stderr, /no compiled output at dist.type-only\.js/);
-  } finally {
-    process.env.PATH = savedPath;
-    rmSync(fakeBin, { recursive: true, force: true });
-    rmSync(root, { recursive: true, force: true });
-  }
+  assertCompilerRefusal("defaults-tsc", '{"compilerOptions":{}}', /no compiled output at dist.type-only\.js/);
 });
 
 test("the shipped gate script refuses to run as main without a root argument", () => {

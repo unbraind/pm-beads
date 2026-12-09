@@ -3,10 +3,9 @@ import { testDepth } from "./support/depth.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, readFile, writeFile, rm, mkdir, symlink } from 'node:fs/promises';
-import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { delimiter, resolve } from 'node:path';
-import { harness, runImport, runExport } from './helpers.ts';
+import { delimiter, join, resolve } from 'node:path';
+import { assertDistinctTrackerItems, readExportRows, harness, runImport } from './helpers.ts';
 import type { BeadsItem } from '../index.ts';
 import { PmClient, WorkspaceTransactionInterruptedError, readSettings, locateItem } from '@unbrained/pm-cli/sdk';
 import {
@@ -30,6 +29,12 @@ function random(seed: number): () => number {
 /** Require the typed settings refusal and its recovery instructions. */
 function changed(error: unknown): boolean {
   return error instanceof BeadsTransferRefusal && error.code === 'plan_settings_changed' && error.remedy.includes('Restore');
+}
+
+/** Export preserves the description and canonical blocker edges of a source row. */
+function assertExportedContents(row: BeadsItem, source: { description: string; dependencies: string[] }): void {
+  assert.equal(row.description, source.description);
+  assert.deepEqual(row.dependencies ?? [], source.dependencies.map(id => ({ issue_id: row.id, depends_on_id: id, type: 'blocks' })));
 }
 
 for (const seed of [0x1652026, 0xc0ffee]) {
@@ -65,14 +70,12 @@ for (const seed of [0x1652026, 0xc0ffee]) {
     process.env.PATH = resolve('node_modules/.bin') + delimiter + oldPath;
     t.after(() => { process.env.PATH = oldPath; });
     const output = join(pmRoot, 'export.jsonl');
-    await runExport(ext, { pmRoot, options: { output } });
-    const exported = (await readFile(output, 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line) as BeadsItem);
+    const exported = await readExportRows<BeadsItem>(ext, pmRoot, output);
     assert.equal(exported.length, rows.length);
     for (const row of exported) {
       assert.ok(source.has(row.id!), `exported id ${row.id} must be a source id`);
       assert.equal(row.id, `r${String(row.title).slice(4)}`);
-      assert.equal(row.description, source.get(row.id!)!.description);
-      assert.deepEqual(row.dependencies ?? [], source.get(row.id!)!.dependencies.map(id => ({ issue_id: row.id, depends_on_id: id, type: 'blocks' })));
+      assertExportedContents(row, source.get(row.id!)!);
       row.title = `Upsert exactly ${row.id}`;
     }
     await writeFile(output, exported.map(row => JSON.stringify(row)).join('\n'));
@@ -87,11 +90,9 @@ for (const seed of [0x1652026, 0xc0ffee]) {
       assert.equal(item.description, source.get(id)!.description);
       assert.deepEqual((item.dependencies ?? []).map(edge => edge.id).sort(), source.get(id)!.dependencies.map(id => originalIds.get(id)).sort());
     }
-    await runExport(ext, { pmRoot, options: { output } });
-    for (const line of (await readFile(output, 'utf8')).trimEnd().split('\n')) {
-      const row = JSON.parse(line) as BeadsItem;
-      assert.ok(source.has(row.id!)); assert.equal(row.description, source.get(row.id!)!.description);
-      assert.deepEqual(row.dependencies ?? [], source.get(row.id!)!.dependencies.map(id => ({ issue_id: row.id, depends_on_id: id, type: 'blocks' })));
+    for (const row of await readExportRows<BeadsItem>(ext, pmRoot, output)) {
+      assert.ok(source.has(row.id!));
+      assertExportedContents(row, source.get(row.id!)!);
     }
 
   });
@@ -143,8 +144,7 @@ test('every created row survives interruption and each mutable setting without d
     if (setting === 'focus') await rm(sessionFile);
     const resumed = await applyBeadsTransfer(pmRoot, plan, 'resume', { maxChunks: 3 });
     assert.equal(resumed.transferred, 3); assert.equal(resumed.complete, true);
-    const items = (await client.listAllComplete()).items;
-    assert.equal(items.length, 3); assert.equal(new Set(items.map(item => item.id)).size, 3);
+    const items = await assertDistinctTrackerItems(client, 3);
     for (const item of original) assert.ok(items.some(current => current.id === item.id));
     for (const item of items) for (const edge of item.dependencies ?? []) assert.ok(items.some(target => target.id === edge.id));
     assert.equal((await applyBeadsTransfer(pmRoot, plan, 'replay', { maxChunks: 3 })).replayedChunks, 3 / chunkSize);

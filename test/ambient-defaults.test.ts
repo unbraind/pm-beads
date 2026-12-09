@@ -91,6 +91,13 @@ function expected(id: string, beadId: string, title: string, extra: Record<strin
   return document;
 }
 
+/** Look up both source identities in the completed import. */
+async function importedPair(client: PmClient) {
+  const all = (await client.listAllComplete()).items;
+  const a = all.find(item => item.bead_id === "a")!, b = all.find(item => item.bead_id === "b")!;
+  return { a, b };
+}
+
 test("mutation authors resolve explicit invocation, environment and package fallback in order", () => {
   const previous = process.env.PM_AUTHOR;
   try {
@@ -146,8 +153,7 @@ test("reconciliation create, update and links retain only source fields under am
       }
     },
   });
-  const all = (await client.listAllComplete()).items;
-  const a = all.find(item => item.bead_id === "a")!, b = all.find(item => item.bead_id === "b")!;
+  const { a, b } = await importedPair(client);
   assert.deepEqual(stable(await document(pmRoot, a.id)), expected(a.id, "a", "A"));
   const links = { parent: a.id, dependencies: [{ id: a.id, kind: "blocked_by", author: "source-agent", created_at: "<time>", author_source: "asserted", source_kind: "cli:update:dep" }] };
   assert.deepEqual(stable(await document(pmRoot, b.id)), expected(b.id, "b", "B", links));
@@ -173,8 +179,7 @@ test("legacy importer and alias pin author for create, upsert, links and close u
   });
   assert.equal((await client.listAllComplete()).items.some(item => item.bead_id === "a" || item.bead_id === "b"), false);
   assert.equal((await runImport(ext, { args: [file], options: { "no-preserve-timestamps": true }, pmRoot, global: { author: "source-agent" } })).imported, 2);
-  const all = (await client.listAllComplete()).items;
-  const a = all.find(item => item.bead_id === "a")!, b = all.find(item => item.bead_id === "b")!;
+  const { a, b } = await importedPair(client);
   assert.deepEqual(stable(await document(pmRoot, a.id)), expected(a.id, "a", "A", { description: "A" }));
   const before = stable(await document(pmRoot, b.id));
   assert.deepEqual(before, expected(b.id, "b", "B", {

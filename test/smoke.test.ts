@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createExtensionTestHarness, type ExtensionTestHarness } from "@unbrained/pm-cli/sdk/testing";
-import { isHostOutputSuppressed, type GlobalOptions } from "@unbrained/pm-cli/sdk";
+import { isHostOutputSuppressed } from "@unbrained/pm-cli/sdk";
 
 import { migrateBeadIdentities } from "../identity.ts";
 import extension, {
@@ -46,6 +45,7 @@ import extension, {
   beadCloseReason,
   buildBeadsFromWorkspace,
   assertListAllComplete,
+  type BeadsItem,
   type PmListAllSpawn,
   type RowFilter,
 } from "../index.ts";
@@ -53,49 +53,7 @@ import extension, {
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-/** Activate pm-beads through pm's real host engine with the manifest's declared
- * capabilities. Replaces the hand-rolled api doubles these tests used to build —
- * a double accepts every registration unconditionally, so it cannot observe
- * host-side rejection (which is how `--json` flags that shadow a host-owned
- * global stayed green in CI while commands failed to register). */
-async function harness(): Promise<ExtensionTestHarness> {
-  const ext = await createExtensionTestHarness(extension, {
-    name: "pm-beads",
-    capabilities: ["commands", "schema", "importers"],
-  });
-  assert.deepEqual(ext.activation.failed, [], "activation must not fail");
-  return ext;
-}
-interface ImportResult {
-  imported?: number;
-  updated?: number;
-  skipped?: number;
-  dependencies?: number;
-  wouldImport?: number;
-  wouldSkip?: number;
-  batches?: number;
-  validateOnly?: boolean;
-  records?: number;
-  valid?: boolean;
-  dryRun?: boolean;
-}
-
-async function runImport(
-  ext: ExtensionTestHarness,
-  opts: { args?: readonly string[]; options?: Record<string, unknown>; pmRoot?: string; global?: Partial<GlobalOptions> },
-): Promise<ImportResult> {
-  const { result } = await ext.runImporter({ importer: "beads", ...opts, global: opts.global ?? { json: false } });
-  return result as ImportResult;
-}
-
-async function runExport(
-  ext: ExtensionTestHarness,
-  opts: { args?: readonly string[]; options?: Record<string, unknown>; pmRoot?: string; global?: Partial<GlobalOptions> },
-): Promise<unknown> {
-  const { result } = await ext.runExporter({ exporter: "beads", ...opts, global: opts.global ?? { json: false } });
-  return result;
-}
+import { envelope, harness, runImport, runExport } from "./helpers.ts";
 
 test("extension has required shape", () => {
   assert.ok(extension, "module should export a default value");
@@ -411,16 +369,21 @@ test("buildBeadIndex keys existing pm items by their decoded bead id (first wins
   assert.strictEqual(index.size, 2, "items without a bead marker are not indexed");
 });
 
+/** Assert the exact clean validation result for a two-record fixture. */
+function assertCleanPair(text: string): void {
+  const { valid, records, issues } = validateBeadsText(text);
+  assert.strictEqual(valid, true);
+  assert.strictEqual(records, 2);
+  assert.strictEqual(issues.length, 0);
+}
+
 test("validateBeadsText passes a clean file", () => {
   const text = [
     JSON.stringify({ id: "a", title: "First" }),
     JSON.stringify({ id: "b", title: "Second", dependencies: [{ id: "a", kind: "blocked_by" }] }),
     "", // blank lines allowed
   ].join("\n");
-  const report = validateBeadsText(text);
-  assert.strictEqual(report.valid, true);
-  assert.strictEqual(report.records, 2);
-  assert.strictEqual(report.issues.length, 0);
+  assertCleanPair(text);
 });
 
 test("validateBeadsText accepts current bd export dependency rows", () => {
@@ -435,10 +398,7 @@ test("validateBeadsText accepts current bd export dependency rows", () => {
       dependencies: [{ issue_id: "bd-b", depends_on_id: "bd-a", type: "blocks" }],
     }),
   ].join("\n");
-  const report = validateBeadsText(text);
-  assert.strictEqual(report.valid, true);
-  assert.strictEqual(report.records, 2);
-  assert.strictEqual(report.issues.length, 0);
+  assertCleanPair(text);
 });
 
 test("validateBeadsText coerces numeric bead ids and dependency ids", () => {
@@ -450,10 +410,7 @@ test("validateBeadsText coerces numeric bead ids and dependency ids", () => {
       dependencies: [{ issue_id: 2, depends_on_id: 1, type: "blocks" }],
     }),
   ].join("\n");
-  const report = validateBeadsText(text);
-  assert.strictEqual(report.valid, true);
-  assert.strictEqual(report.records, 2);
-  assert.strictEqual(report.issues.length, 0);
+  assertCleanPair(text);
 });
 
 test("validateBeadsText flags invalid JSON, missing title and dangling deps as errors", () => {
@@ -859,13 +816,7 @@ test("extension registers the diff command and its hyphenated alias", async () =
 // live workspace through the registered `beads diff` command handler. This
 // exercises buildBeadsFromWorkspace -> spawnSync("pm", ...) end to end.
 test("beads diff --against-workspace compares a file against the live workspace", { skip: !hasPmCli() }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "beads-diff-ws-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-
-  // Initialize the tracker so create/list-all work against this fixture root.
-  const init = spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" });
-  assert.strictEqual(init.status, 0, `pm init failed: ${init.stderr}`);
+  const { root, pmRoot } = initSmokeTracker("beads-diff-ws-");
 
   // Seed one item carrying a bead_id provenance marker so the workspace export
   // re-emits that native bead id (the stable diff key).
@@ -1131,16 +1082,9 @@ test("--batch-size chunks the dry-run preview and reports batches", async () => 
 });
 
 test("--merge-strategy skip/fail in dry-run against a seeded workspace", { skip: !hasPmCli() }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "beads-ms-ws-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
+  const { root, pmRoot } = initSmokeTracker("beads-ms-ws-");
   // Seed an existing item carrying bead_id bd-1 so --upsert matches it.
-  assert.strictEqual(
-    spawnSync("pm", ["--path", pmRoot, "--json", "create", "--title", "Existing", "--type", "Task",
-      "--status", "open", "--description", encodeBeadId("body", "bd-1")], { encoding: "utf-8" }).status,
-    0,
-  );
+  seedSmokeTask(pmRoot, "Existing", "bd-1");
 
   const file = join(root, "in.jsonl");
   writeFileSync(file, JSON.stringify({ id: "bd-1", title: "Existing", status: "open", type: "Task" }) + "\n", "utf-8");
@@ -1177,15 +1121,8 @@ test("--merge-strategy skip/fail in dry-run against a seeded workspace", { skip:
 });
 
 test("--merge-strategy fail preflights all collisions before writing", { skip: !hasPmCli() }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "beads-ms-atomic-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
-  assert.strictEqual(
-    spawnSync("pm", ["--path", pmRoot, "--json", "create", "--title", "Existing", "--type", "Task",
-      "--status", "open", "--description", encodeBeadId("body", "bd-existing")], { encoding: "utf-8" }).status,
-    0,
-  );
+  const { root, pmRoot } = initSmokeTracker("beads-ms-atomic-");
+  seedSmokeTask(pmRoot, "Existing", "bd-existing");
 
   const file = join(root, "in.jsonl");
   writeFileSync(file, [
@@ -1193,13 +1130,7 @@ test("--merge-strategy fail preflights all collisions before writing", { skip: !
     JSON.stringify({ id: "bd-existing", title: "Existing", status: "open", type: "Task" }),
   ].join("\n") + "\n", "utf-8");
 
-  const ext = await harness();
-  await assert.rejects(
-    () => runImport(ext, {
-      args: [file], options: { upsert: true, "merge-strategy": "fail" }, pmRoot: pmRoot,
-    }),
-    /aborting before any writes/,
-  );
+  const ext = await assertSmokeImportRefusal(pmRoot, file, { upsert: true, "merge-strategy": "fail" }, /aborting before any writes/);
 
   const search = spawnSync("pm", ["--path", pmRoot, "--json", "search", "Must Not Be Created"], { encoding: "utf-8" });
   assert.strictEqual(search.status, 0, search.stderr);
@@ -1228,15 +1159,8 @@ test("--merge-strategy fail preflights all collisions before writing", { skip: !
 });
 
 test("upsert refreshes status index for repeated terminal-status rows", { skip: !hasPmCli() }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "beads-upsert-status-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
-  assert.strictEqual(
-    spawnSync("pm", ["--path", pmRoot, "--json", "create", "--title", "Existing", "--type", "Task",
-      "--status", "open", "--description", encodeBeadId("body", "bd-repeat")], { encoding: "utf-8" }).status,
-    0,
-  );
+  const { root, pmRoot } = initSmokeTracker("beads-upsert-status-");
+  seedSmokeTask(pmRoot, "Existing", "bd-repeat");
 
   const file = join(root, "repeat.jsonl");
   writeFileSync(file, [
@@ -1244,11 +1168,7 @@ test("upsert refreshes status index for repeated terminal-status rows", { skip: 
     JSON.stringify({ id: "bd-repeat", title: "Closed twice", status: "closed", type: "Task" }),
   ].join("\n") + "\n", "utf-8");
 
-  await migrateBeadIdentities(pmRoot, "smoke-test", { apply: true });
-  const ext = await harness();
-  const ir = await runImport(ext, {
-    args: [file], options: { upsert: true }, pmRoot: pmRoot,
-  });
+  const { ir } = await upsertMigratedSmokeItem(pmRoot, file);
   assert.strictEqual(ir.updated, 2, "both rows should update without attempting to re-close the terminal item");
   assert.strictEqual(ir.skipped, 0);
 });
@@ -1298,10 +1218,7 @@ test("beadCloseReason carries real source provenance, never invented evidence", 
 });
 
 test("import routes a closed bead create through pm close with source reason and completed-at", { skip: !hasPmCli() }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "beads-close-create-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
+  const { root, pmRoot } = initSmokeTracker("beads-close-create-");
 
   const file = join(root, "closed.jsonl");
   writeFileSync(
@@ -1325,20 +1242,10 @@ test("import routes a closed bead create through pm close with source reason and
   // The item must be closed with the source record's own reason and
   // completion timestamp — not created in an open state and not given an
   // invented close reason.
-  const search = spawnSync("pm", ["--path", pmRoot, "--json", "search", "Already done"], { encoding: "utf-8" });
-  assert.strictEqual(search.status, 0, search.stderr);
-  const found = (JSON.parse(search.stdout) as { items?: Array<{ id?: string; status?: string }> }).items ?? [];
-  const itemId = found.find((i) => i.status === "closed")?.id;
+  const itemId = closedSmokeItemId(pmRoot, "Already done");
   assert.ok(itemId, "imported bead must be closed");
 
-  const read = spawnSync("pm", ["--path", pmRoot, "--json", "read", itemId!], { encoding: "utf-8" });
-  assert.strictEqual(read.status, 0, read.stderr);
-  const item = (JSON.parse(read.stdout) as { item?: {
-    status?: string;
-    close_reason?: string;
-    completed_at?: string;
-  } }).item;
-  assert.ok(item, "pm read must return an item envelope");
+  const item = readSmokeItem(pmRoot, itemId);
   assert.strictEqual(item.status, "closed");
   assert.strictEqual(item.close_reason, "Shipped in v2");
   // The source completed-at must be carried through, not replaced by import time.
@@ -1347,39 +1254,20 @@ test("import routes a closed bead create through pm close with source reason and
 });
 
 test("upsert routes an open-to-closed transition through pm close, not pm update --status closed", { skip: !hasPmCli() }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "beads-close-upsert-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
-  assert.strictEqual(
-    spawnSync("pm", ["--path", pmRoot, "--json", "create", "--title", "Open item", "--type", "Task",
-      "--status", "open", "--description", encodeBeadId("body", "bd-upsert-close")], { encoding: "utf-8" }).status,
-    0,
-  );
+  const { root, pmRoot } = initSmokeTracker("beads-close-upsert-");
+  seedSmokeTask(pmRoot, "Open item", "bd-upsert-close");
 
   const file = join(root, "close.jsonl");
-  writeFileSync(
-    file,
-    JSON.stringify({ id: "bd-upsert-close", title: "Open item", status: "closed", type: "Task", close_reason: "Done via upsert" }) + "\n",
-    "utf-8",
-  );
+  writeSmokeRow(file, { id: "bd-upsert-close", title: "Open item", status: "closed", type: "Task", close_reason: "Done via upsert" });
 
-  await migrateBeadIdentities(pmRoot, "smoke-test", { apply: true });
-  const ext = await harness();
-  const ir = await runImport(ext, { args: [file], options: { upsert: true }, pmRoot: pmRoot });
+  const { ext, ir } = await upsertMigratedSmokeItem(pmRoot, file);
   assert.strictEqual(ir.updated, 1);
   assert.strictEqual(ir.skipped, 0);
 
-  const search = spawnSync("pm", ["--path", pmRoot, "--json", "search", "Open item"], { encoding: "utf-8" });
-  assert.strictEqual(search.status, 0, search.stderr);
-  const found = (JSON.parse(search.stdout) as { items?: Array<{ id?: string; status?: string }> }).items ?? [];
-  const itemId = found.find((i) => i.status === "closed")?.id;
+  const itemId = closedSmokeItemId(pmRoot, "Open item");
   assert.ok(itemId, "upserted bead must be closed");
 
-  const read = spawnSync("pm", ["--path", pmRoot, "--json", "read", itemId!], { encoding: "utf-8" });
-  assert.strictEqual(read.status, 0, read.stderr);
-  const item = (JSON.parse(read.stdout) as { item?: { close_reason?: string } }).item;
-  assert.ok(item, "pm read must return an item envelope");
+  const item = readSmokeItem(pmRoot, itemId);
   assert.strictEqual(item.close_reason, "Done via upsert");
   await ext.deactivate();
 });
@@ -1388,42 +1276,24 @@ test("upsert sends --status for a non-closed status change", { skip: !hasPmCli()
   // Covers the non-closed, status-changes arm of the update path: `closed`
   // is routed through `pm close`, but a normal open -> in_progress transition
   // must still flow through `pm update --status`.
-  const root = mkdtempSync(join(tmpdir(), "beads-upsert-statuschg-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
-  assert.strictEqual(
-    spawnSync("pm", ["--path", pmRoot, "--json", "create", "--title", "Status change", "--type", "Task",
-      "--status", "open", "--description", encodeBeadId("body", "bd-statuschg")], { encoding: "utf-8" }).status,
-    0,
-  );
+  const { root, pmRoot } = initSmokeTracker("beads-upsert-statuschg-");
+  seedSmokeTask(pmRoot, "Status change", "bd-statuschg");
 
   const file = join(root, "chg.jsonl");
-  writeFileSync(
-    file,
-    JSON.stringify({ id: "bd-statuschg", title: "Status change", status: "in_progress", type: "Task" }) + "\n",
-    "utf-8",
-  );
+  writeSmokeRow(file, { id: "bd-statuschg", title: "Status change", status: "in_progress", type: "Task" });
 
-  await migrateBeadIdentities(pmRoot, "smoke-test", { apply: true });
-  const ext = await harness();
-  const ir = await runImport(ext, { args: [file], options: { upsert: true }, pmRoot: pmRoot });
+  const { ext, ir } = await upsertMigratedSmokeItem(pmRoot, file);
   assert.strictEqual(ir.updated, 1);
   assert.strictEqual(ir.skipped, 0);
 
-  const search = spawnSync("pm", ["--path", pmRoot, "--json", "search", "Status change"], { encoding: "utf-8" });
-  assert.strictEqual(search.status, 0, search.stderr);
-  const found = (JSON.parse(search.stdout) as { items?: Array<{ id?: string; status?: string }> }).items ?? [];
+  const found = searchSmokeItems(pmRoot, "Status change");
   const itemId = found.find((i) => i.status === "in_progress")?.id;
   assert.ok(itemId, "upserted bead must reflect the new in_progress status");
   await ext.deactivate();
 });
 
 test("eligible import failures are not masked by filtered rows", { skip: !hasPmCli() }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "beads-filter-failure-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
+  const { root, pmRoot } = initSmokeTracker("beads-filter-failure-");
 
   const file = join(root, "mixed.jsonl");
   writeFileSync(file, [
@@ -1431,13 +1301,7 @@ test("eligible import failures are not masked by filtered rows", { skip: !hasPmC
     JSON.stringify({ id: "filtered", title: "Filtered task", status: "open", type: "Task" }),
   ].join("\n") + "\n", "utf-8");
 
-  const ext = await harness();
-  await assert.rejects(
-    () => runImport(ext, {
-      args: [file], options: { "filter-type": "DefinitelyUnknown" }, pmRoot: pmRoot,
-    }),
-    /No items imported — all 1 attempted record\(s\) failed/,
-  );
+  await assertSmokeImportRefusal(pmRoot, file, { "filter-type": "DefinitelyUnknown" }, /No items imported — all 1 attempted record\(s\) failed/);
 });
 
 test("readAndValidateBeads returns the report without throwing on errors", async () => {
@@ -1482,10 +1346,7 @@ test("exporter registration advertises dry-run and combined filter flags", async
 });
 
 test("stdout export returns no second host-renderable payload", { skip: !hasPmCli() }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "beads-stdout-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
+  const { pmRoot } = initSmokeTracker("beads-stdout-");
   const created = spawnSync(
     "pm",
     ["--path", pmRoot, "create", "Task", "Machine-readable export", "--status", "open"],
@@ -1537,6 +1398,69 @@ test("importer registration advertises the new import flags", async () => {
   }
 });
 
+/** Initialize a real scratch workspace for a CLI smoke scenario. */
+function initSmokeTracker(prefix: string): { root: string; pmRoot: string } {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  const pmRoot = join(root, ".agents", "pm");
+  mkdirSync(pmRoot, { recursive: true });
+  const init = spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" });
+  assert.strictEqual(init.status, 0, `pm init failed: ${init.stderr}`);
+  return { root, pmRoot };
+}
+
+/** Seed a task carrying the legacy provenance description via the public CLI. */
+function seedSmokeTask(pmRoot: string, title: string, beadId: string): void {
+  assert.strictEqual(
+    spawnSync("pm", ["--path", pmRoot, "--json", "create", "--title", title, "--type", "Task",
+      "--status", "open", "--description", encodeBeadId("body", beadId)], { encoding: "utf-8" }).status,
+    0,
+  );
+}
+
+/** Write one record with the trailing newline used by legacy importer smoke fixtures. */
+function writeSmokeRow(file: string, row: BeadsItem): void {
+  writeFileSync(file, JSON.stringify(row) + "\n", "utf-8");
+}
+
+/** Run a legacy identity migration before exercising upsert on the existing native item. */
+async function upsertMigratedSmokeItem(pmRoot: string, file: string) {
+  await migrateBeadIdentities(pmRoot, "smoke-test", { apply: true });
+  const ext = await harness();
+  const ir = await runImport(ext, { args: [file], options: { upsert: true }, pmRoot });
+  return { ext, ir };
+}
+
+/** Assert that a scratch-file import is refused by the real harness. */
+async function assertSmokeImportRefusal(
+  pmRoot: string, file: string, options: Record<string, unknown>, expected: RegExp,
+) {
+  const ext = await harness();
+  await assert.rejects(() => runImport(ext, { args: [file], options, pmRoot }), expected);
+  return ext;
+}
+
+/** Inspect an imported item through the public host CLI and require its envelope. */
+function readSmokeItem(pmRoot: string, itemId: string) {
+  const read = spawnSync("pm", ["--path", pmRoot, "--json", "read", itemId], { encoding: "utf-8" });
+  assert.strictEqual(read.status, 0, read.stderr);
+  const { item } = JSON.parse(read.stdout) as { item?: { status?: string; close_reason?: string; completed_at?: string } };
+  assert.ok(item, "pm read must return an item envelope");
+  return item;
+}
+
+/** Read the status and identity of matches through a real CLI search. */
+function searchSmokeItems(pmRoot: string, title: string) {
+  const search = spawnSync("pm", ["--path", pmRoot, "--json", "search", title], { encoding: "utf-8" });
+  assert.strictEqual(search.status, 0, search.stderr);
+  return (JSON.parse(search.stdout) as { items?: Array<{ id?: string; status?: string }> }).items ?? [];
+}
+
+/** Read the first closed search match, leaving case-specific expectations to the caller. */
+function closedSmokeItemId(pmRoot: string, title: string): string | undefined {
+  const found = searchSmokeItems(pmRoot, title);
+  return found.find((item) => item.status === "closed")?.id;
+}
+
 function hasPmCli(): boolean {
   try {
     const r = spawnSync("pm", ["--version"], { encoding: "utf-8" });
@@ -1566,10 +1490,7 @@ test("upsert of a synonym-typed bead keeps the record AND its inbound dependency
   // fix, an upsert re-import of a "bug" bead failed the record, dropped it from
   // the bead->pm map, and the --replace-deps pass then silently stripped every
   // dependency edge pointing at it from the other upserted items.
-  const root = mkdtempSync(join(tmpdir(), "beads-upsert-synonym-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  assert.strictEqual(spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" }).status, 0);
+  const { root, pmRoot } = initSmokeTracker("beads-upsert-synonym-");
 
   const file = join(root, "in.jsonl");
   writeFileSync(file, [
@@ -1660,11 +1581,7 @@ let cachedEnvelope: EnvelopeFixture | undefined;
 /** Build a real 3-item workspace once and capture the CLI's actual envelope. */
 function realEnvelope(): EnvelopeFixture {
   if (cachedEnvelope) return cachedEnvelope;
-  const root = mkdtempSync(join(tmpdir(), "beads-envelope-"));
-  const pmRoot = join(root, ".agents", "pm");
-  mkdirSync(pmRoot, { recursive: true });
-  const init = spawnSync("pm", ["--path", pmRoot, "init"], { encoding: "utf-8" });
-  assert.strictEqual(init.status, 0, `pm init failed: ${init.stderr}`);
+  const { pmRoot } = initSmokeTracker("beads-envelope-");
   for (const title of ["Envelope Alpha", "Envelope Beta", "Envelope Gamma"]) {
     const r = spawnSync(
       "pm",
@@ -1741,66 +1658,45 @@ test("real list-all envelope baseline is complete with all items", { skip: !hasP
   assert.strictEqual(fx.envelope.total, 3);
 });
 
-test("export refuses a list-all envelope with truncated=true", { skip: !hasPmCli() }, () => {
+/** Verify that export refuses a modified real envelope with the expected diagnostic. */
+function assertEnvelopeExportRefused(
+  mutate: (env: Record<string, unknown>) => void,
+  expected: RegExp,
+  checkCounts = false,
+): void {
   const { pmRoot } = realEnvelope();
-  const stdout = mutatedEnvelope((env) => { env.truncated = true; });
+  const stdout = mutatedEnvelope(mutate);
   assert.throws(
     () => buildBeadsFromWorkspace(pmRoot, { preserveIds: false, filter: NO_FILTER }, seamFor(stdout)),
     (err: unknown) => {
       assert.ok(err instanceof CommandError);
-      assert.match(err.message, /page_incomplete/, "message must name the tripped signal");
-      assert.match(err.message, /count 3 of total 3/, "message must name the counts");
+      assert.match(err.message, expected, "message must name the tripped signal");
+      if (checkCounts) assert.match(err.message, /count 3 of total 3/, "message must name the counts");
       return true;
     },
   );
+}
+
+test("export refuses a list-all envelope with truncated=true", { skip: !hasPmCli() }, () => {
+  assertEnvelopeExportRefused((env) => { env.truncated = true; }, /page_incomplete/, true);
 });
 
 test("export refuses a list-all envelope with has_more=true", { skip: !hasPmCli() }, () => {
-  const { pmRoot } = realEnvelope();
-  const stdout = mutatedEnvelope((env) => { env.has_more = true; });
-  assert.throws(
-    () => buildBeadsFromWorkspace(pmRoot, { preserveIds: false, filter: NO_FILTER }, seamFor(stdout)),
-    (err: unknown) => {
-      assert.ok(err instanceof CommandError);
-      assert.match(err.message, /page_incomplete/, "message must name the tripped signal");
-      assert.match(err.message, /count 3 of total 3/, "message must name the counts");
-      return true;
-    },
-  );
+  assertEnvelopeExportRefused((env) => { env.has_more = true; }, /page_incomplete/, true);
 });
 
 test("export refuses a list-all envelope with completeness.status partial", { skip: !hasPmCli() }, () => {
-  const { pmRoot } = realEnvelope();
-  const stdout = mutatedEnvelope((env) => {
+  assertEnvelopeExportRefused((env) => {
     (env.completeness as Record<string, unknown>).status = "partial";
-  });
-  assert.throws(
-    () => buildBeadsFromWorkspace(pmRoot, { preserveIds: false, filter: NO_FILTER }, seamFor(stdout)),
-    (err: unknown) => {
-      assert.ok(err instanceof CommandError);
-      assert.match(err.message, /source_incomplete/, "message must name the tripped signal");
-      assert.match(err.message, /count 3 of total 3/, "message must name the counts");
-      return true;
-    },
-  );
+  }, /source_incomplete/, true);
 });
 
 test("export refuses a list-all envelope with omission_receipt.has_omissions=true", { skip: !hasPmCli() }, () => {
-  const { pmRoot } = realEnvelope();
-  const stdout = mutatedEnvelope((env) => {
+  assertEnvelopeExportRefused((env) => {
     const receipt = (env.omission_receipt ?? {}) as Record<string, unknown>;
     receipt.has_omissions = true;
     env.omission_receipt = receipt;
-  });
-  assert.throws(
-    () => buildBeadsFromWorkspace(pmRoot, { preserveIds: false, filter: NO_FILTER }, seamFor(stdout)),
-    (err: unknown) => {
-      assert.ok(err instanceof CommandError);
-      assert.match(err.message, /field_omission/, "message must name the tripped signal");
-      assert.match(err.message, /count 3 of total 3/, "message must name the counts");
-      return true;
-    },
-  );
+  }, /field_omission/, true);
 });
 
 test("happy path: a complete envelope flows every item through unchanged", { skip: !hasPmCli() }, () => {
@@ -1855,17 +1751,8 @@ test("assertListAllComplete reports the SDK field omission finding", () => {
 });
 
 test("assertListAllComplete rejects missing count and total receipts", () => {
-  assert.throws(() => assertListAllComplete({
-    items: [{ id: "x" }],
-    truncated: false,
-    has_more: false,
-    next_cursor: null,
-    completeness: { status: "complete", unreadable_item_count: 0, unreadable_directory_count: 0 },
-    omission_receipt: { has_omissions: false, omitted_field_group_count: 0, omitted_field_groups: [] },
-    projection: { mode: "full", fields: null },
-    filters: { status: "all", strict_read: true, no_truncate: true },
-    read_output: { contract_version: 1, command: "list", requested_dimensions: ["include", "amount", "cost"], within_budget: true, strings_compacted: false, rows_compacted: false, result_omitted: false },
-  }), /count_mismatch/);
+  const { count: _count, total: _total, ...incomplete } = envelope([{ id: "x" }]);
+  assert.throws(() => assertListAllComplete(incomplete), /count_mismatch/);
 });
 
 test("assertListAllComplete rejects unreadable, paginated, projected, or compacted receipts", () => {
@@ -1932,14 +1819,7 @@ test("assertListAllComplete rejects absent or malformed omission receipts", () =
 });
 
 test("assertListAllComplete rejects count disagreement and unusable identities", () => {
-  const complete = {
-    items: [{ id: "x" }], count: 1, total: 1, truncated: false, has_more: false, next_cursor: null,
-    completeness: { status: "complete", unreadable_item_count: 0, unreadable_directory_count: 0 },
-    omission_receipt: { has_omissions: false, omitted_field_group_count: 0, omitted_field_groups: [] },
-    projection: { mode: "full", fields: null },
-    filters: { status: "all", strict_read: true, no_truncate: true },
-    read_output: { contract_version: 1, command: "list", requested_dimensions: ["include", "amount", "cost"], within_budget: true, strings_compacted: false, rows_compacted: false, result_omitted: false },
-  };
+  const complete = envelope([{ id: "x" }]);
   assert.throws(() => assertListAllComplete({ ...complete, total: 2 }), /count_mismatch/);
   assert.throws(() => assertListAllComplete({ ...complete, count: 2, total: 2 }), /count_mismatch/);
   assert.throws(() => assertListAllComplete({ ...complete, items: [{ id: " " }] }), /invalid_item_id/);
@@ -1981,18 +1861,9 @@ test("readPmItems surfaces child failures through the seam", () => {
 });
 
 test("export refuses a complete-receipt envelope whose items is not an array", { skip: !hasPmCli() }, () => {
-  const { pmRoot } = realEnvelope();
   // Complete receipt, unusable row payload: must refuse, not report a
   // successful zero-item export.
-  const stdout = mutatedEnvelope((env) => { env.items = null; });
-  assert.throws(
-    () => buildBeadsFromWorkspace(pmRoot, { preserveIds: false, filter: NO_FILTER }, seamFor(stdout)),
-    (err: unknown) => {
-      assert.ok(err instanceof CommandError);
-      assert.match(err.message, /invalid_envelope/);
-      return true;
-    },
-  );
+  assertEnvelopeExportRefused((env) => { env.items = null; }, /invalid_envelope/);
 });
 
 /**
@@ -2094,7 +1965,9 @@ function measure<TInput>(call: (input: TInput) => void, input: TInput, iteration
     return (consumed.user + consumed.system) / 1000;
   };
   time(); // Warm before calibration so JIT does not select a tiny batch.
-  while (iterations === undefined && count < 4096 && Math.min(time(), time(), time()) < 5) count *= 2;
+  if (iterations === undefined) {
+    while (count < 4096 && Math.min(time(), time(), time()) < 5) count *= 2;
+  }
   return { ms: Math.min(time(), time(), time()), iterations: count };
 }
 

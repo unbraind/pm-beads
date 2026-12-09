@@ -20,9 +20,8 @@ import {
   pmItemPassesFilter,
   pmItemToBead,
 } from "../index.ts";
-import {CHMOD_ROOT_SKIP, captureStderrAsync, envelope, harness, jsonl, runCommand, runExport, runImport, stubScenario} from "./helpers.ts";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {captureStderrAsync, envelope, harness, jsonl, runCommand, runExport, stubScenario} from "./helpers.ts";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // --- Exporter --------------------------------------------------------------
@@ -43,7 +42,7 @@ test("export writes JSONL to --output and reports the count", async () => {
     })) as { exported?: number; output?: string };
     assert.equal(result.exported, 2);
     assert.ok((result.output ?? "").endsWith("out.jsonl"));
-    const text = await import("node:fs").then((fs) => fs.readFileSync(out, "utf-8"));
+    const text = readFileSync(out, "utf-8");
     assert.match(text.split("\n")[0]!, /"id":"bd-1"/);
   } finally {
     await ext.deactivate();
@@ -51,21 +50,24 @@ test("export writes JSONL to --output and reports the count", async () => {
   }
 });
 
-test("export --dry-run serializes in memory but writes neither file nor stdout", async () => {
+/** Check that both exporter entrypoints report the same dry-run receipt. */
+async function assertDryRunExport(alias: boolean): Promise<void> {
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([{ id: "pm-1", title: "One", status: "open" }]) });
   try {
-    const result = (await runExport(ext, {
-      options: { "dry-run": true },
-      pmRoot: join(s.dir, "ws"),
-    })) as { dryRun?: boolean; wouldExport?: number };
+    const input = { options: { "dry-run": true }, pmRoot: join(s.dir, "ws") };
+    const result = (await (alias
+      ? runCommand(ext, { command: "beads-export", ...input })
+      : runExport(ext, input))) as { dryRun?: boolean; wouldExport?: number };
     assert.equal(result.dryRun, true);
     assert.equal(result.wouldExport, 1);
   } finally {
     await ext.deactivate();
     s.restorePath();
   }
-});
+}
+
+test("export --dry-run serializes in memory but writes neither file nor stdout", () => assertDryRunExport(false));
 
 test("export to an unwritable output path fails with a semantic error naming the file", async () => {
   const ext = await harness();
@@ -93,59 +95,37 @@ async function twoFileSetup(): Promise<ReturnType<typeof stubScenario>> {
   return s;
 }
 
-test("diff requires a second source unless --against-workspace is given", async () => {
+/** Exercise a refused diff call without sharing state across cases. */
+async function assertDiffRefusal(
+  args: (s: Awaited<ReturnType<typeof twoFileSetup>>) => string[] | undefined,
+  options: Record<string, unknown>, workspace: boolean, exitCode: number, message?: RegExp,
+): Promise<void> {
   const ext = await harness();
   const s = await twoFileSetup();
   try {
+    const pmRoot = workspace ? join(s.dir, "ws") : undefined;
     await assert.rejects(
-      () => runCommand(ext, { command: "beads diff", args: [s.jsonlPath("a.jsonl")], options: {}, pmRoot: undefined }),
-      (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.USAGE && /Provide two files/.test(err.message),
+      () => runCommand(ext, { command: "beads diff", args: args(s), options, pmRoot }),
+      (error: unknown) => error instanceof CommandError
+        && error.exitCode === exitCode && (message === undefined || message.test(error.message)),
     );
   } finally {
     await ext.deactivate();
     s.restorePath();
   }
-});
+}
 
-test("diff rejects a second file combined with --against-workspace", async () => {
-  const ext = await harness();
-  const s = await twoFileSetup();
-  try {
-    await assert.rejects(
-      () => runCommand(ext, {
-        command: "beads diff",
-        args: [s.jsonlPath("a.jsonl"), s.jsonlPath("b.jsonl")],
-        options: { "against-workspace": true },
-        pmRoot: join(s.dir, "ws"),
-      }),
-      (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.USAGE
-        && /exactly one file with --against-workspace/.test(err.message),
-    );
-  } finally {
-    await ext.deactivate();
-    s.restorePath();
-  }
-});
+test("diff requires a second source unless --against-workspace is given", () => assertDiffRefusal(
+  s => [s.jsonlPath("a.jsonl")], {}, false, EXIT_CODE.USAGE, /Provide two files/,
+));
 
-test("diff refuses --against-workspace when no workspace root can be resolved", async () => {
-  const ext = await harness();
-  const s = await twoFileSetup();
-  try {
-    await assert.rejects(
-      () => runCommand(ext, {
-        command: "beads diff",
-        args: [s.jsonlPath("a.jsonl")],
-        options: { "against-workspace": true },
-        pmRoot: undefined,
-      }),
-      (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.GENERIC_FAILURE
-        && /Cannot resolve the pm workspace root/.test(err.message),
-    );
-  } finally {
-    await ext.deactivate();
-    s.restorePath();
-  }
-});
+test("diff rejects a second file combined with --against-workspace", () => assertDiffRefusal(
+  s => [s.jsonlPath("a.jsonl"), s.jsonlPath("b.jsonl")], { "against-workspace": true }, true, EXIT_CODE.USAGE, /exactly one file with --against-workspace/,
+));
+
+test("diff refuses --against-workspace when no workspace root can be resolved", () => assertDiffRefusal(
+  s => [s.jsonlPath("a.jsonl")], { "against-workspace": true }, false, EXIT_CODE.GENERIC_FAILURE, /Cannot resolve the pm workspace root/,
+));
 
 test("diff against the workspace classifies added/removed/changed drift under --json --strict", async () => {
   const ext = await harness();
@@ -327,66 +307,19 @@ test("pmItemToBead carries optional fields and translates dependencies back to b
   assert.equal("labels" in bead, false, "empty/absent tags emit no labels field");
 });
 
-test("diff with no usable file argument is a usage error naming both forms", async () => {
-  const ext = await harness();
-  const s = await twoFileSetup();
-  try {
-    await assert.rejects(
-      () => runCommand(ext, { command: "beads diff", args: ["--strict"], options: {}, pmRoot: undefined }),
-      (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.USAGE && /Usage: pm beads diff/.test(err.message),
-    );
-  } finally {
-    await ext.deactivate();
-    s.restorePath();
-  }
-});
+test("diff with no usable file argument is a usage error naming both forms", () => assertDiffRefusal(
+  s => ["--strict"], {}, false, EXIT_CODE.USAGE, /Usage: pm beads diff/,
+));
 
-test("the legacy beads-export alias command runs the same export core", async () => {
-  const ext = await harness();
-  const s = stubScenario({ listEnvelope: envelope([{ id: "pm-1", title: "One", status: "open" }]) });
-  try {
-    const result = (await runCommand(ext, {
-      command: "beads-export",
-      options: { "dry-run": true },
-      pmRoot: join(s.dir, "ws"),
-    })) as { dryRun?: boolean; wouldExport?: number };
-    assert.equal(result.dryRun, true);
-    assert.equal(result.wouldExport, 1);
-  } finally {
-    await ext.deactivate();
-    s.restorePath();
-  }
-});
+test("the legacy beads-export alias command runs the same export core", () => assertDryRunExport(true));
 
-const ISO = "2026-01-02T03:04:05.000Z";
+test("diff ignores empty-string tokens among the raw args", () => assertDiffRefusal(
+  s => ["", s.jsonlPath("a.jsonl")], {}, false, EXIT_CODE.USAGE,
+));
 
-test("diff ignores empty-string tokens among the raw args", async () => {
-  const ext = await harness();
-  const s = await twoFileSetup();
-  try {
-    await assert.rejects(
-      () => runCommand(ext, { command: "beads diff", args: ["", s.jsonlPath("a.jsonl")], options: {}, pmRoot: undefined }),
-      (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.USAGE,
-    );
-  } finally {
-    await ext.deactivate();
-    s.restorePath();
-  }
-});
-
-test("diff treats absent raw args the same as empty ones", async () => {
-  const ext = await harness();
-  const s = await twoFileSetup();
-  try {
-    await assert.rejects(
-      () => runCommand(ext, { command: "beads diff", args: undefined, options: {}, pmRoot: undefined }),
-      (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.USAGE && /Usage: pm beads diff/.test(err.message),
-    );
-  } finally {
-    await ext.deactivate();
-    s.restorePath();
-  }
-});
+test("diff treats absent raw args the same as empty ones", () => assertDiffRefusal(
+  s => undefined, {}, false, EXIT_CODE.USAGE, /Usage: pm beads diff/,
+));
 
 
 test("legacy export never invokes migration even when tracker mutations would fail", async () => {

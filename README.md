@@ -657,7 +657,7 @@ MIT
 
 ## Release Automation
 
-This package is release-ready for GitHub, npm, and Bun-compatible installs. CI runs type checking, build, production dependency audit, package packing, Bun install verification, and pm-changelog validation. The daily release workflow publishes only when commits exist after the latest release tag and uses pm-changelog to generate CHANGELOG.md and GitHub release notes.
+This package is release-ready for GitHub, npm, and Bun-compatible installs. The release check runs the canonical fleet ESLint and duplication gates before build. Use `npm run lint` and `npm run duplication` to run them individually. Duplication is checked across authored TypeScript, including scripts and tests, with zero clone pairs allowed at the fleet's 50-token minimum. CI also runs type checking, production dependency audit, package packing, Bun install verification, and pm-changelog validation. The daily release workflow publishes only when commits exist after the latest release tag and uses pm-changelog to generate CHANGELOG.md and GitHub release notes.
 
 ## Multi-agent merge safety
 

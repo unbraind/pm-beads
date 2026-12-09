@@ -34,6 +34,14 @@ async function state(pmRoot:string){return(await readLiveBeadsSnapshot(pmRoot,un
 /** Read the committed npm-generated fixture without regenerating or normalizing its receipts. */
 async function load(name:string):Promise<Golden>{const golden=JSON.parse(await readFile(join(import.meta.dirname,'fixtures','compat',name+'.json'),'utf8')) as Golden;assert.equal(golden.schema,1);assert.equal(golden.producer.version,'2026.10.26');return golden;}
 
+/** Replaying an older plan must keep the original digest and leave the ledger untouched. */
+async function assertCompatibleReplay(pmRoot: string, plan: BeadsTransferPlan, ledger: string): Promise<void> {
+  const before = await readFile(ledger, 'utf8');
+  const replay = await applyBeadsTransfer(pmRoot, plan, 'compat-test', { maxChunks: 10 });
+  assert.equal(replay.replayedChunks, replay.totalChunks);
+  assert.equal(replay.digest, plan.digest);
+  assert.equal(await readFile(ledger, 'utf8'), before);
+}
 for(const surface of ['cli','sdk']){
   test('released '+surface+' schema-1 transfer resumes original digests, identities and SDK checkpoints',async t=>{
     const golden=await load(surface+'-transfer'),pmRoot=await restore(t,golden),plan=golden.plan as BeadsTransferPlan;
@@ -62,10 +70,7 @@ for(const surface of ['cli','sdk']){
     assert(completedBefore.length>0);
     assert.deepEqual(await state(pmRoot),golden.expected);assert.equal(JSON.stringify(plan),original);
     const native=(await new PmClient({pmRoot,noExtensions:true}).listAllComplete()).items;assert.equal(native.length,5);
-    const ledger=await readFile(join(pmRoot,journal),'utf8');
-    const replay=await applyBeadsTransfer(pmRoot,plan,'compat-test',{maxChunks:10});
-    assert.equal(replay.replayedChunks,replay.totalChunks);assert.equal(replay.digest,plan.digest);
-    assert.equal(await readFile(join(pmRoot,journal),'utf8'),ledger);
+    await assertCompatibleReplay(pmRoot, plan, join(pmRoot,journal));
   });
 }
 
@@ -157,8 +162,5 @@ test('schema-1 document-hash identity pins retain their original digest and form
   const completed=JSON.parse(await readFile(file,'utf8')) as typeof journal;
   assert.equal(completed.schema,1);assert.equal(completed.digest,journal.digest);assert.deepEqual(completed.rows[id],originalPin);
   assert.deepEqual(await state(pmRoot),golden.expected);
-  const beforeReplay=await readFile(file,'utf8');
-  const replay=await applyBeadsTransfer(pmRoot,plan,'compat-test',{maxChunks:10});
-  assert.equal(replay.replayedChunks,replay.totalChunks);assert.equal(replay.digest,plan.digest);
-  assert.equal(await readFile(file,'utf8'),beforeReplay);assert.equal(JSON.stringify(plan),originalPlan);
+  await assertCompatibleReplay(pmRoot, plan, file);assert.equal(JSON.stringify(plan),originalPlan);
 });

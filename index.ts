@@ -891,30 +891,14 @@ async function readWorkspaceBeadIds(pmRoot: string): Promise<Set<string> | undef
   return ids;
 }
 
-async function runValidate(
-  filePath: string | undefined,
-  opts: { json: boolean; workspace: boolean; pmRoot?: string },
-) {
-  if (!filePath) {
-    throw new CommandError("Usage: pm beads validate <file> [--json] [--no-workspace]", EXIT_CODE.USAGE);
-  }
-  const report = await readAndValidateBeads(filePath, opts.workspace ? opts.pmRoot : undefined);
+/** Write the human validation diagnostics and signal a structural failure after printing. */
+function printValidationReport(report: ValidationReport, validateOnly: boolean): void {
   const errors = report.issues.filter((i) => i.severity === "error").length;
-
-  if (opts.json) {
-    // In JSON mode, return the report so the runtime serializes it (and it is
-    // not discarded the way a thrown error would discard handler stdout). The
-    // report carries `valid: false`; signal a nonzero process exit without
-    // throwing so the structured report still reaches the caller.
-    if (!report.valid) process.exitCode = EXIT_CODE.GENERIC_FAILURE;
-    return report;
-  }
-
   if (report.issues.length === 0) {
-    console.error(`OK: ${report.records} record(s), no issues.`);
+    console.error(`OK${validateOnly ? " (validate-only)" : ""}: ${report.records} record(s), no issues.`);
   } else {
     for (const iss of report.issues) {
-      console.error(`  ${iss.severity.toUpperCase()} [${iss.code}] line ${iss.line}: ${iss.message}`);
+      console.error(`  ${iss.severity.toUpperCase()} [${iss.code}] ${validateOnly && !iss.line ? "file" : `line ${iss.line}`}: ${iss.message}`);
     }
     const warns = report.issues.length - errors;
     console.error(`${report.records} record(s): ${errors} error(s), ${warns} warning(s).`);
@@ -928,6 +912,26 @@ async function runValidate(
       EXIT_CODE.GENERIC_FAILURE,
     );
   }
+}
+
+async function runValidate(
+  filePath: string | undefined,
+  opts: { json: boolean; workspace: boolean; pmRoot?: string },
+) {
+  if (!filePath) {
+    throw new CommandError("Usage: pm beads validate <file> [--json] [--no-workspace]", EXIT_CODE.USAGE);
+  }
+  const report = await readAndValidateBeads(filePath, opts.workspace ? opts.pmRoot : undefined);
+  if (opts.json) {
+    // In JSON mode, return the report so the runtime serializes it (and it is
+    // not discarded the way a thrown error would discard handler stdout). The
+    // report carries `valid: false`; signal a nonzero process exit without
+    // throwing so the structured report still reaches the caller.
+    if (!report.valid) process.exitCode = EXIT_CODE.GENERIC_FAILURE;
+    return report;
+  }
+
+  printValidationReport(report, false);
   return report;
 }
 
@@ -1302,20 +1306,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       try { assertImportParentGraph(records, items, existing, legacy, opts); }
       catch (error) { report.valid = false; report.issues.push({ line: 0, severity: "error", ...beadsParentRefusalIssue(error) }); }
     }
-    const errors = report.issues.filter((i) => i.severity === "error").length;
-    if (report.issues.length === 0) {
-      console.error(`OK (validate-only): ${report.records} record(s), no issues.`);
-    } else {
-      for (const iss of report.issues) {
-        const where = iss.line ? `line ${iss.line}` : "file";
-        console.error(`  ${iss.severity.toUpperCase()} [${iss.code}] ${where}: ${iss.message}`);
-      }
-      const warns = report.issues.length - errors;
-      console.error(`${report.records} record(s): ${errors} error(s), ${warns} warning(s).`);
-    }
-    if (!report.valid) {
-      throw new CommandError(`Validation failed: ${errors} structural error(s).`, EXIT_CODE.GENERIC_FAILURE);
-    }
+    printValidationReport(report, true);
     return { validateOnly: true, records: report.records, valid: true, issues: report.issues };
   }
 

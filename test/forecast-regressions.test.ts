@@ -1,5 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 /** Review regressions: custody is value-bound, parent graphs are closed, and explicit empties replace receiver state. */
+import { seededRandom as random } from "./support/seeded.ts";
+import { invalidParentRows } from "./support/parent-cases.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, writeFile, rm, mkdir } from "node:fs/promises";
@@ -13,15 +15,13 @@ import { allocateBeadsItemId } from "../item-access.ts";
 import { ensureBeadIdentityField } from "../identity.ts";
 import { pmItemToBead, readAndValidateBeads, assertBeadsImportable, type PmItem } from "../index.ts";
 import { acknowledgeBeadsSnapshot, readLiveBeadsSnapshot, planBeadsReconciliation, applyBeadsReconciliation, readBeadsAcknowledgement, reconcileBeadsSnapshots } from "../reconcile.ts";
-import { harness, runCommand, runImport, runExport } from "./helpers.ts";
+import { harnessWithPinnedCli, runImportEntrypoint, harness, runCommand, runImport, runExport } from "./helpers.ts";
 
 /** Supply registered extension fields through the SDK full mutation options contract. */
 async function create(client:PmClient,options:PmClientFullMutationOptions){return client.create(options);}
 const basic:BeadsProducerContract={schema:1,producer:"review/v1",fields:[{name:"id",kind:"text"},{name:"title",kind:"text"}]};
 const custody:BeadsProducerContract={...basic,fields:[...basic.fields,{name:"vendor",kind:"json"}]};
 const hierarchy:BeadsProducerContract={...basic,fields:[...basic.fields,{name:"parent",kind:"text"}]};
-/** Seeded deterministic state generator, retained in failure messages. */
-function random(seed:number){return()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return(seed^(seed>>>16))>>>0;};}
 /** Synthetic JSONL with deliberately variable whitespace and line endings. */
 function jsonl(rows:unknown[],crlf=false){return rows.map(row=>`  ${JSON.stringify(row)} `).join(crlf?"\r\n":"\n");}
 /** Require a payload-free dialect refusal rather than an incidental exception. */
@@ -70,15 +70,14 @@ test("512 parent graphs agree with an independent closed-graph model, including 
 async function receiver(t:test.TestContext){
   const dir=await mkdtemp(join(tmpdir(),"beads-review-")),pmRoot=join(dir,"tracker");t.after(()=>rm(dir,{recursive:true,force:true}));
   const client=new PmClient({pmRoot,noExtensions:true,author:"review-test"});await client.init("sample");await ensureBeadIdentityField(client);
-  const ext=await harness();t.after(()=>ext.deactivate());
-  const previous=process.env.PATH;process.env.PATH=join(import.meta.dirname,"..","node_modules",".bin")+":"+previous;t.after(()=>{process.env.PATH=previous;});
+  const ext = await harnessWithPinnedCli(t);
   return{dir,pmRoot,client,ext};
 }
 
 test("native and legacy import refuse missing, cyclic and filtered parents before item writes in every preview mode",async t=>{
   const {dir,pmRoot,client,ext}=await receiver(t),file=join(dir,"source.jsonl"),contract=join(dir,"contract.json");await writeFile(contract,JSON.stringify(hierarchy));
   const before=(await client.listAllComplete()).items;
-  for(const rows of [[{id:"a",title:"A",parent:"missing"}],[{id:"a",title:"A",parent:"b"},{id:"b",title:"B",parent:"a"}],[{id:"a",title:"A",parent:"a"}]]){
+  for(const rows of [...invalidParentRows, [{ id: "a", title: "A", parent: "a" }]]){
     await writeFile(file,jsonl(rows));
     for(const command of ["native","beads-import"])for(const options of [{},{"dry-run":true},{"validate-only":true},{dialect:contract}]){
       await assert.rejects(command==="native"?runImport(ext,{pmRoot,args:[file],options}):runCommand(ext,{command,pmRoot,args:[file],options}));
@@ -124,7 +123,7 @@ test("all label aliases and explicit empty planning values replace SDK state thr
     await client.update(id,{tags:'["old"]',parent,assignee:"old",deadline:"2027-01-01",sprint:"old",release:"old"});
     const row={id:"a",title:"Target",[label]:[],parent:"",assignee:"",deadline:"",sprint:"",release:""};await writeFile(file,jsonl([row]));
     const options={upsert:true,"no-preserve-timestamps":true};
-    const result=command==="native"?await runImport(ext,{pmRoot,args:[file],options}):await runCommand(ext,{command,pmRoot,args:[file],options});assert.equal((result as {updated:number}).updated,1);
+    const result=await runImportEntrypoint(ext, command, { pmRoot, args: [file], options });assert.equal((result as {updated:number}).updated,1);
     const actual=(await client.get(id)).item;assert.deepEqual(actual.tags,[]);
     for(const field of ["parent","assignee","deadline","sprint","release"] as const)assert.equal(actual[field],undefined,field);
     const exported=pmItemToBead(actual as PmItem,new Map(),true);assert.deepEqual(exported.labels,[]);
@@ -169,7 +168,7 @@ test("complete parent previews remain usable before tracker initialization throu
   const dir=await mkdtemp(join(tmpdir(),"beads-uninitialized-preview-"));t.after(()=>rm(dir,{recursive:true,force:true}));
   const ext=await harness();t.after(()=>ext.deactivate());const file=join(dir,"source.jsonl"),pmRoot=join(dir,"missing");
   await writeFile(file,jsonl([{id:"a",title:"A"},{id:"b",title:"B",parent:"a"}]));
-  for(const command of ["native","beads-import"])await assert.doesNotReject(async()=>{const options={"validate-only":true};const result=command==="native"?await runImport(ext,{pmRoot,args:[file],options}):await runCommand(ext,{command,pmRoot,args:[file],options});assert.equal((result as {valid:boolean}).valid,true);});
+  for(const command of ["native","beads-import"])await assert.doesNotReject(async()=>{const options={"validate-only":true};const result=await runImportEntrypoint(ext, command, { pmRoot, args: [file], options });assert.equal((result as {valid:boolean}).valid,true);});
   await assert.rejects(readFile(pmRoot),{code:"ENOENT"});
   await mkdir(pmRoot);assert.equal((await readAndValidateBeads(file,pmRoot)).valid,true);
   assert.equal((await runImport(ext,{pmRoot,args:[file],options:{"validate-only":true}}) as {valid:boolean}).valid,true);
@@ -186,7 +185,7 @@ test("acyclic parent rewires preserve every link across all input orders and bot
     await client.update(b,{unset:["parent"]});await client.update(a,{parent:b});
     const text=jsonl(order.map(id=>rows.get(id)!),order[0]==="b");assertBeadsDialectImportable(text,hierarchy);await writeFile(file,text);
     const options={upsert:true,"no-preserve-timestamps":true};
-    const result=command==="native"?await runImport(ext,{pmRoot,args:[file],options}):await runCommand(ext,{command,pmRoot,args:[file],options});
+    const result=await runImportEntrypoint(ext, command, { pmRoot, args: [file], options });
     assert.equal((result as {parents:number}).parents,2,`${command}: ${order.join(",")}`);
     assert.equal((await client.get(a)).item.parent,c);assert.equal((await client.get(b)).item.parent,a);assert.equal((await client.get(c)).item.parent,undefined);
   }
@@ -279,12 +278,12 @@ test("import parent namespaces prefer external aliases in either receiver order 
     for(const command of ["native","beads-import"]){
       await writeFile(file,jsonl([{id:external,title:`A ${sequence}`,parent:native}]));
       const options={upsert:true};
-      if(command==="native")await runImport(ext,{pmRoot,args:[file],options});else await runCommand(ext,{command,pmRoot,args:[file],options});
+      await runImportEntrypoint(ext, command, { pmRoot, args: [file], options });
       assert.equal((await client.get(native)).item.parent,b);
       await client.update(native,{unset:["parent"]});
       await writeFile(file,jsonl([{id:external,title:`A ${sequence}`,parent:native},{id:external,title:`A ${sequence}`,parent:""},{id:native,title:`B ${sequence}`,parent:external}]));
-      const preview=command==="native"?await runImport(ext,{pmRoot,args:[file],options:{...options,"validate-only":true}}):await runCommand(ext,{command,pmRoot,args:[file],options:{...options,"validate-only":true}});assert.equal((preview as {valid:boolean}).valid,true);
-      if(command==="native")await runImport(ext,{pmRoot,args:[file],options});else await runCommand(ext,{command,pmRoot,args:[file],options});
+      const preview=await runImportEntrypoint(ext, command, { pmRoot, args: [file], options: { ...options, "validate-only": true } });assert.equal((preview as {valid:boolean}).valid,true);
+      await runImportEntrypoint(ext, command, { pmRoot, args: [file], options });
       assert.equal((await client.get(native)).item.parent,undefined);assert.equal((await client.get(b)).item.parent,native);
       await client.update(b,{unset:["parent"]});
     }

@@ -4,7 +4,7 @@ import test from "node:test";
 import { jsonSourceEntries, replaceJsonField, hasLossyJsonNumbers } from "../json-source.ts";
 
 test("source spans and field changes retain duplicate keys, escaped strings, nested arrays and outer whitespace", () => {
-  const raw = ' \t{ "a" : [1,{"quoted":"\\\"\\\\","v":9007199254740993}],"a":-0,"z":1e400 }\r';
+  const raw = ' \t{ "a" : [1,{"quoted":"\\"\\\\","v":9007199254740993}],"a":-0,"z":1e400 }\r';
   assert.deepEqual(jsonSourceEntries(raw).map(entry => entry.key), ["a", "a", "z"]);
   assert.equal(replaceJsonField(raw, "a", "[]"), raw.replace('"a":-0', '"a":[]'));
   assert.equal(replaceJsonField(raw, "z", undefined), raw.replace(',"z":1e400', ""));
@@ -23,6 +23,6 @@ test("source spans and field changes retain duplicate keys, escaped strings, nes
 });
 
 test("exact decimal identities admit equivalent spellings and refuse precision loss anywhere in JSON", () => {
-  for (const raw of ["0", "0.000", "0e99999999999999999999", "1.00", "10e-1", "-0.5", "1e+3", "1e-10", ' {"x":[null,true,"1e400 -0 \\\"",0.125]} ']) assert.equal(hasLossyJsonNumbers(raw), false, raw);
+  for (const raw of ["0", "0.000", "0e99999999999999999999", "1.00", "10e-1", "-0.5", "1e+3", "1e-10", ' {"x":[null,true,"1e400 -0 \\"",0.125]} ']) assert.equal(hasLossyJsonNumbers(raw), false, raw);
   for (const raw of ["-0", "-0e10", "1e400", "1e-400", "9007199254740993", "0.1234567890123456789012345", "1.000000000000000000001", '{"x":[0,0.99999999999999999999999]}']) assert.equal(hasLossyJsonNumbers(raw), true, raw);
 });

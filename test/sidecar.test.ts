@@ -166,11 +166,17 @@ test('credential key normalization refuses selectors and nested capture, parse a
   assert.deepEqual(JSON.parse(restoreBeadsExtensions(snapshot(), captureBeadsExtensions(snapshot({ vendor }), ['vendor'])).text).vendor, vendor);
 });
 
-test('capture and restore refuse real-path input aliases before writing and preserve both sources', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-sidecar-alias-'));
+/** Prepare the shared file layout for exercising sidecar commands through the host. */
+async function sidecarFiles(t: test.TestContext, prefix: string) {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const ext = await harness();
-  const file = join(dir, 'incoming.jsonl'), sidecar = join(dir, 'extensions.json'), alias = join(dir, 'alias');
+  return { dir, ext, file: join(dir, 'incoming.jsonl'), sidecar: join(dir, 'extensions.json') };
+}
+
+test('capture and restore refuse real-path input aliases before writing and preserve both sources', async t => {
+  const { dir, ext, file, sidecar } = await sidecarFiles(t, 'beads-sidecar-alias-');
+  const alias = join(dir, 'alias');
   const raw = snapshot({ vendor: { retained: true } });
   const envelope = JSON.stringify(captureBeadsExtensions(raw, ['vendor']));
   await writeFile(file, raw);
@@ -233,10 +239,8 @@ test('untrusted sidecars refuse invalid versions, shapes, integrity, privacy and
 });
 
 test('real host command receipts are compact and every refusal preserves existing output', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-sidecar-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const ext = await harness();
-  const file = join(dir, 'incoming.jsonl'), sidecar = join(dir, 'extensions.json'), output = join(dir, 'restored.jsonl');
+  const { dir, ext, file, sidecar } = await sidecarFiles(t, 'beads-sidecar-');
+  const output = join(dir, 'restored.jsonl');
   await writeFile(file, snapshot({ vendor: { nested: [1, true] }, ignored: 2 }));
   const captured = await runCommand(ext, { command: 'beads sidecar', args: [file], options: { capture: sidecar, fields: 'vendor' } }) as { loss: { droppedFields: number } };
   assert.equal(captured.loss.droppedFields, 1);

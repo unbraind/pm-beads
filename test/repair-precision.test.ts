@@ -1,12 +1,12 @@
 import { testDepth } from "./support/depth.ts";
 /** Adversarial source-byte oracles cover opaque JSON precision across repair and sidecar paths. */
+import { scratchTracker, installFixtureExtension } from "./support/tracker.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, readFile, writeFile, mkdir, cp, symlink } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { PmClient } from "@unbrained/pm-cli/sdk";
 import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 import { explainBeadsDependencies, previewBeadsDependencyRepair } from "../repair.ts";
 import { captureBeadsExtensions, restoreBeadsExtensions, parseBeadsExtensionSidecar, BeadsSidecarRefusal } from "../sidecar.ts";
@@ -20,7 +20,7 @@ test("512 seeded source-byte properties preserve every untouched lexeme, duplica
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     const number = index < lexemes.length ? lexemes[index] : `${9007199254740993n + BigInt(seed)}.${seed}00001`;
     const spacing = index % 2 ? " \t" : "", ending = index % 3 ? "\r\n" : "\n";
-    const foreign = `"foreign_revision" : ${number},"duplicate":${number},"duplicate":-0,"nested":{"a":[1e400,${number}],"quoted":"} \\\" [ \\\\ ","x":1,"x":2}`;
+    const foreign = `"foreign_revision" : ${number},"duplicate":${number},"duplicate":-0,"nested":{"a":[1e400,${number}],"quoted":"} \\" [ \\\\ ","x":1,"x":2}`;
     const keep = `{ "id" : "keep", "kind":"blocked_by", "opaque":${number},"dup":1,"dup":2 }`;
     const prefix = `${spacing}{"id":"masked","id":"x", "title":"Precision",${foreign},"dependencies":["x"],"dependenci\\u0065s" : `;
     const suffix = `,"blocked_by" : [ "x", "keep", "x" ],"tail":${number} }${spacing}`;
@@ -78,15 +78,11 @@ test("sidecar restoration preserves native numeric spelling and whitespace, and 
 });
 
 test("compiled JSON and TOON commands on a non-git tracker produce proposals whose SDK previews preserve precision", async t => {
-  const root = resolve(import.meta.dirname, ".."), dir = await mkdtemp(join(tmpdir(), "beads-precision-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const pmRoot = join(dir, "tracker"), client = new PmClient({ pmRoot, noExtensions: true, author: "precision" });
-  await client.init("precision");
+  const root = resolve(import.meta.dirname, "..");
+  const { dir, pmRoot, client } = await scratchTracker(t, "beads-precision-", { author: "precision", subdir: "tracker", name: "precision" });
   const created = (await client.create({ title: "Unchanged", type: "Task", unset: ["parent", "sprint", "release", "assignee", "deadline", "blocked_by"] })).item;
   const before = (await client.get(created.id)).item;
-  const extension = join(pmRoot, "extensions", "pm-beads"); await mkdir(extension, { recursive: true });
-  for (const entry of ["dist", "package.json", "manifest.json"]) await cp(join(root, entry), join(extension, entry), { recursive: true });
-  await symlink(join(root, "node_modules"), join(extension, "node_modules"), "junction");
+  await installFixtureExtension(pmRoot, root, join(root, "node_modules"));
   const raw = ` {"id":"x","title":"X","foreign":[${lexemes.join(",")}],"dup":1,"dup":2,"dependencies" : ["x"] }\r\n`, file = join(dir, "input.jsonl");
   await writeFile(file, raw);
   for (const [command, format] of [["beads", "--json"], ["beads-repair", "toon"]]) {

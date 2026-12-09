@@ -1,8 +1,9 @@
 import { testTime } from "./support/time.ts";
 /** Real compiled command and process-death acceptance without git. */
 import assert from 'node:assert/strict';
+import { installFixtureExtension, scratchTracker } from "./support/tracker.ts";
 import test from 'node:test';
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -11,13 +12,8 @@ import { planBeadsTransfer, snapshotBeadsTransferSettings, applyBeadsTransfer } 
 const root = resolve(import.meta.dirname, '..');
 
 test('compiled CLI plans TOON/JSON, drains and replays chunks, and emits nonzero typed refusal receipts without git', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-transfer-cli-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const pmRoot = join(dir, 'tracker'), extension = join(pmRoot, 'extensions', 'pm-beads');
-  const client = new PmClient({ pmRoot, author: 'cli-test', noExtensions: true });
-  await client.init('sample'); await mkdir(extension, { recursive: true });
-  for (const entry of ['dist', 'manifest.json', 'package.json']) await cp(join(root, entry), join(extension, entry), { recursive: true });
-  await symlink(join(root, 'node_modules'), join(extension, 'node_modules'), 'junction');
+  const { dir, pmRoot, client } = await scratchTracker(t, 'beads-transfer-cli-', { author: 'cli-test', subdir: 'tracker' });
+  await installFixtureExtension(pmRoot, root, join(root, 'node_modules'));
   const file = join(dir, 'incoming.jsonl'), output = join(dir, 'plan.json');
   await writeFile(file, '{"id":"a","title":"A","description":"Synthetic payload omitted from receipts","dependencies":["b"]}\n{"id":"b","title":"Late B"}');
   /** Use the real pinned host; no git executable exists on its PATH. */

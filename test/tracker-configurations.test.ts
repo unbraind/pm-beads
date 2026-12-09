@@ -9,7 +9,7 @@ import { applyBeadsTransfer, planBeadsTransfer, snapshotBeadsTransferSettings } 
 import { migrateBeadIdentities } from "../identity.ts";
 import { readBeadsItemHistory } from "../item-access.ts";
 import { acknowledgeBeadsSnapshot, applyBeadsReconciliation, parseBeadsSnapshot, planBeadsReconciliation, readLiveBeadsSnapshot } from "../reconcile.ts";
-import { harness, runExport } from "./helpers.ts";
+import { assertDistinctTrackerItems, harness, runExport } from "./helpers.ts";
 
 const configurations = ["default", "custom type folders", "custom types", "custom id prefix/generation"] as const;
 const operations = ["plan", "apply", "interrupt+resume", "export", "migrate"] as const;
@@ -66,8 +66,7 @@ for (const configuration of configurations) for (const operation of operations) 
     assert.equal(result.complete, true); assert.equal(result.transferred, 3); assert.equal(result.skipped, 0);
     const replay = await applyBeadsTransfer(pmRoot, plan, "configuration-peer", { maxChunks: 3 });
     assert.equal(replay.transferred, 3); assert.equal(replay.skipped, 0); assert.equal(replay.replayedChunks, 3);
-    const items = (await client.listAllComplete()).items;
-    assert.equal(items.length, 3); assert.equal(new Set(items.map(item => item.id)).size, 3);
+    const items = await assertDistinctTrackerItems(client, 3);
     const ids = new Map(items.map(item => [item.bead_id, item.id]));
     const root = items.find(item => item.bead_id === "root")!;
     assert.equal(root.parent, ids.get("parent")); assert.equal(root.dependencies![0].id, ids.get("blocker"));
