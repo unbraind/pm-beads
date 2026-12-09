@@ -3,9 +3,11 @@
  * `pm` workspace (see ./fixtures/stub-pm.ts for the child side).
  */
 
+import { readFile } from "node:fs/promises";
+import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createExtensionTestHarness, type ExtensionTestHarness } from "@unbrained/pm-cli/sdk/testing";
-import type { GlobalOptions } from "@unbrained/pm-cli/sdk";
+import { printResult, type GlobalOptions, type PmClient } from "@unbrained/pm-cli/sdk";
 
 import extension, { type ListAllEnvelope } from "../index.ts";
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -29,6 +31,10 @@ export async function harness(): Promise<ExtensionTestHarness> {
 export interface ImportResult {
   dryRun?: boolean;
   wouldImport?: number;
+  wouldSkip?: number;
+  validateOnly?: boolean;
+  records?: number;
+  valid?: boolean;
   imported?: number;
   updated?: number;
   skipped?: number;
@@ -47,7 +53,7 @@ export async function runImport(
   const { result } = await ext.runImporter({
     importer: "beads",
     ...opts,
-    global: opts.global ?? ({ json: false } as Partial<GlobalOptions>),
+    global: opts.global ?? { json: false },
   });
   return result as ImportResult;
 }
@@ -67,7 +73,7 @@ export async function runExport(
   const { result } = await ext.runExporter({
     exporter: "beads",
     ...opts,
-    global: opts.global ?? ({ json: false } as Partial<GlobalOptions>),
+    global: opts.global ?? { json: false },
   });
   return result;
 }
@@ -79,7 +85,7 @@ export async function runCommand(
 ): Promise<unknown> {
   const { result } = await ext.runCommand({
     ...opts,
-    global: opts.global ?? ({ json: false } as Partial<GlobalOptions>),
+    global: opts.global ?? { json: false },
   });
   return result;
 }
@@ -203,4 +209,44 @@ export async function captureStderrAsync<T>(fn: () => Promise<T>): Promise<{ lin
   } finally {
     console.error = original;
   }
+}
+
+/** Render a wire result through the real host, including its TOON compaction. */
+export function renderResult(value: unknown, json: boolean): string {
+  const saved = process.stdout.write;
+  const chunks: string[] = [];
+  process.stdout.write = ((chunk: string | Uint8Array) => { chunks.push(String(chunk)); return true; }) as typeof process.stdout.write;
+  try { printResult(value, { json }); } finally { process.stdout.write = saved; }
+  return chunks.join("");
+}
+
+/** Run the same import input through either the native importer or a CLI alias. */
+export function runImportEntrypoint(
+  ext: ExtensionTestHarness, command: string, opts: Parameters<typeof runImport>[1],
+): Promise<unknown> {
+  return command === "native" ? runImport(ext, opts) : runCommand(ext, { ...opts, command });
+}
+
+/** Expose the pinned CLI on PATH for a real-host harness and restore it after the case. */
+export async function harnessWithPinnedCli(t: TestContext): Promise<ExtensionTestHarness> {
+  const ext = await harness();
+  t.after(() => ext.deactivate());
+  const previous = process.env.PATH;
+  process.env.PATH = fileURLToPath(new URL("../node_modules/.bin", import.meta.url)) + delimiter + previous;
+  t.after(() => { process.env.PATH = previous; });
+  return ext;
+}
+
+/** Export to disk through the real host then parse each physical JSONL record. */
+export async function readExportRows<T>(ext: ExtensionTestHarness, pmRoot: string, output: string): Promise<T[]> {
+  await runExport(ext, { pmRoot, options: { output } });
+  return (await readFile(output, "utf8")).trimEnd().split("\n").map(line => JSON.parse(line) as T);
+}
+
+/** Read the complete tracker and reject duplicate native identities in a replay test. */
+export async function assertDistinctTrackerItems(client: PmClient, count: number) {
+  const { items } = await client.listAllComplete();
+  assert.equal(items.length, count);
+  assert.equal(new Set(items.map(item => item.id)).size, count);
+  return items;
 }

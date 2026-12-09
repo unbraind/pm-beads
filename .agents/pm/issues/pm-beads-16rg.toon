@@ -1,0 +1,162 @@
+id: pm-beads-16rg
+title: Adopt the canonical fleet ESLint and duplication gates
+description: ""
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-beads#270"
+created_at: "2026-12-09T07:22:38.957Z"
+updated_at: "2026-12-09T08:08:04.756Z"
+author: codex-sol
+comments[7]{created_at,author,text}:
+  "2026-12-09T07:22:46.092Z",codex-sol,"Use the canonical launchers on the existing pm-ops pin. Measure the baseline before refactors, extract shared code without changing behavior, and verify both gates through the existing release chain."
+  "2026-12-09T07:35:32.338Z",codex-sol,"Initial gates found 17 ESLint errors and 142 clone pairs (925 of 19,457 lines). The unchanged pm-ops pin and all authored TypeScript now pass both gates with no suppressions. The existing quick npm and deep npm/Bun CI jobs inherit lint followed by duplication from release:check. Launcher tests verify clean sources and failing inputs."
+  "2026-12-09T07:42:52.413Z",codex-sol,"Revert proof in a disposable copy: removing the two release steps, dropping lint exit propagation, and swallowing the duplication exit each failed its named quality-gates test. All three passed again after restoration. Twelve validation cases matched origin/main byte-for-byte across human output, JSON receipts, validate-only diagnostics and exit codes. The linked launcher tests passed 3/3 through pm test."
+  "2026-12-09T07:53:56.827Z",codex-sol,"A scratch npm ci on Node 22.18.0 passed all three launcher tests. Packed repair and forecast acceptance each passed npm-global, bun-global, project-local, npx and bunx. The public forecast, repair, sidecar and outgoing validation scripts also passed. Strict tracker health passed with an isolated global tracker; the usual local global extension has a pre-existing pinned-host version skew."
+  "2026-12-09T07:57:40.470Z",codex-sol,"The manually invoked public transfer check passed. The optional public SDK differential fails on explicit empty labels in the old oracle on both unchanged origin/main and this branch, independently reproduced in disposable checkouts. Tracked separately as pm-beads-syic without changing the product contract."
+  "2026-12-09T08:01:34.748Z",codex-sol,"On Node 26.13.0, npm run release:check passed at the PR CI quick depth. The release workflow checks passed 8/8, coverage ran 585/585 tests with zero skips and 100% lines, branches and functions across all 23 required sources, the production audit found no vulnerabilities, and changelog:check passed. The exhaustive seed run was stopped when projected to exceed the task test budget. The Bun release check is running on the same code."
+  "2026-12-09T08:08:01.120Z",codex-sol,"Bun release:check passed at PR CI quick depth on Node 26.13.0 as well: 8/8 release-workflow checks, 585/585 suite tests without skips, 100% measured lines, branches and functions on all 23 required sources, and the same npm pack dry-run digest as the npm chain. Lint and duplication are clean across 93 authored sources, and changelog:check passed."
+files[59]:
+  - path: contracts.ts
+    scope: project
+  - path: identity.ts
+    scope: project
+  - path: index.ts
+    scope: project
+    note: Shared diagnostics retain both validation formats
+  - path: package-lock.json
+    scope: project
+    note: Adds gate toolchain without changing any existing pins
+  - path: package.json
+    scope: project
+    note: Release gate order and canonical zero-clone threshold
+  - path: scripts/coverage-gate.ts
+    scope: project
+  - path: scripts/docstring-gate.ts
+    scope: project
+  - path: scripts/duplication-gate.ts
+    scope: project
+    note: Canonical duplication launcher
+  - path: scripts/lint.ts
+    scope: project
+    note: Canonical ESLint launcher
+  - path: scripts/main-invocation.ts
+    scope: project
+  - path: test/ambient-defaults.test.ts
+    scope: project
+  - path: test/compat.test.ts
+    scope: project
+  - path: test/export-diff-paths.test.ts
+    scope: project
+  - path: test/fixtures/sidecar-fuzz.ts
+    scope: project
+  - path: test/forecast-file-input.test.ts
+    scope: project
+  - path: test/forecast-regressions.test.ts
+    scope: project
+  - path: test/forecast-roundtrip.test.ts
+    scope: project
+  - path: test/forecast.test.ts
+    scope: project
+  - path: test/gates-scripts.test.ts
+    scope: project
+  - path: test/helper-truth-tables.test.ts
+    scope: project
+  - path: test/helpers.ts
+    scope: project
+    note: Shared real-host fixture helpers
+  - path: test/identity-migration.test.ts
+    scope: project
+  - path: test/identity.test.ts
+    scope: project
+  - path: test/import-paths.test.ts
+    scope: project
+  - path: test/json-source.test.ts
+    scope: project
+  - path: test/list-all-refusals.test.ts
+    scope: project
+  - path: test/outgoing-cli.test.ts
+    scope: project
+  - path: test/outgoing-producers.test.ts
+    scope: project
+  - path: test/outgoing-properties.test.ts
+    scope: project
+  - path: test/packed-forecast-acceptance.ts
+    scope: project
+  - path: test/packed-repair-acceptance.ts
+    scope: project
+  - path: test/prepare-merge-driver.test.ts
+    scope: project
+  - path: test/public-forecast-validation.ts
+    scope: project
+  - path: test/public-outgoing-validation.ts
+    scope: project
+  - path: test/public-repair-validation.ts
+    scope: project
+  - path: test/public-sdk-differential.ts
+    scope: project
+  - path: test/public-sidecar-validation.ts
+    scope: project
+  - path: test/public-transfer-validation.ts
+    scope: project
+  - path: test/quality-gates.test.ts
+    scope: project
+    note: Release order and pass/fail launcher coverage
+  - path: test/reconcile-cli.test.ts
+    scope: project
+  - path: test/reconcile.test.ts
+    scope: project
+  - path: test/repair-precision.test.ts
+    scope: project
+  - path: test/repair.test.ts
+    scope: project
+  - path: test/sidecar-adversarial.test.ts
+    scope: project
+  - path: test/sidecar-cli.test.ts
+    scope: project
+  - path: test/sidecar.test.ts
+    scope: project
+  - path: test/smoke.test.ts
+    scope: project
+  - path: test/support/packed-acceptance.ts
+    scope: project
+  - path: test/support/parent-cases.ts
+    scope: project
+  - path: test/support/public-tracker.ts
+    scope: project
+  - path: test/support/seeded.ts
+    scope: project
+  - path: test/support/sidecar-oracle.ts
+    scope: project
+  - path: test/support/tracker.ts
+    scope: project
+    note: Real scratch tracker and compiled extension fixtures
+  - path: test/tracker-configurations.test.ts
+    scope: project
+  - path: test/transfer-cli.test.ts
+    scope: project
+  - path: test/transfer-properties.test.ts
+    scope: project
+  - path: test/transfer.test.ts
+    scope: project
+  - path: test/validate-command.test.ts
+    scope: project
+  - path: test/verify-release-changelog-date.test.ts
+    scope: project
+tests[10]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npm run lint,project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  npm run duplication,project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  npm run typecheck,project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  "npm run build:test",project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  node --test --test-concurrency=2 test/quality-gates.test.ts,project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  node --test --test-concurrency=2 test/*.test.ts,project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  npm run coverage,project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  "npm run changelog:check",project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  "npm run release:check",project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+  "bun run release:check",project,codex-sol,"2026-12-09T07:35:42.250Z",local_mutation,quality/lint-duplication-gates-270
+docs[2]{path,scope,note}:
+  CHANGELOG.md,project,Generated release history
+  README.md,project,Release Automation documents both canonical gates
+github_number: 270
+github_url: "https://github.com/unbraind/pm-beads/issues/270"
+body: ""

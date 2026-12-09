@@ -1,5 +1,6 @@
 import { testDepth } from "./support/depth.ts";
 /** Seeded state-machine differential: native SDK state is the oracle, never hand-written normalization. */
+import { seededRandom as random } from "./support/seeded.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
@@ -7,20 +8,17 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PmClient, preserveMutationStdinTokenFields, type PmClientFullMutationOptions } from '@unbrained/pm-cli/sdk';
 import { ensureBeadIdentityField } from '../identity.ts';
-import { canonicalBeadsRecord, readLiveBeadsSnapshot, acknowledgeBeadsSnapshot, planBeadsReconciliation, applyBeadsReconciliation, readBeadsAcknowledgement, type BeadsAcknowledgement, type SnapshotRecord } from '../reconcile.ts';
+import { beadsAcknowledgementDigest, canonicalBeadsRecord, readLiveBeadsSnapshot, acknowledgeBeadsSnapshot, planBeadsReconciliation, applyBeadsReconciliation, readBeadsAcknowledgement, type BeadsAcknowledgement, type SnapshotRecord } from '../reconcile.ts';
 import { generateBeadsOutgoingDelta, replayBeadsOutgoingDelta, BeadsOutgoingRefusal } from '../outgoing.ts';
-import { harness, runImport, runExport } from './helpers.ts';
+import { harnessWithPinnedCli, runImport, runExport } from './helpers.ts';
 import { assertBeadsDialectImportable, type BeadsProducerContract } from '../forecast.ts';
 import { pmItemToBead, type PmItem } from '../index.ts';
-import { beadsAcknowledgementDigest } from '../reconcile.ts';
 
 /** Exact real-format portable acknowledgement from an SDK-owned observation. */
 function snapshot(records: SnapshotRecord[], previous: string | null): BeadsAcknowledgement {
   const state = { source:'model', previous, records:records.map(({id,fields})=>({id,fields})) };
   return {schema:1,...state,revision:beadsAcknowledgementDigest(state)};
 }
-/** Fixed reproducible random generator. */
-function random(seed:number) { let state=seed;return ()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return (state ^ (state >>> 16)) >>> 0;}; }
 /** Read every transport-owned native field directly through the SDK, retaining relation identity. */
 async function native(client:PmClient, ids:Map<string,string>) {
   const external = new Map([...ids].map(([external,id])=>[id,external]));
@@ -32,6 +30,15 @@ async function native(client:PmClient, ids:Map<string,string>) {
       sprint:item.sprint,release:item.release,dependencies:item.dependencies?.map(edge=>({id:external.get(edge.id),kind:edge.kind})).sort((a,b)=>String(a.id).localeCompare(String(b.id)))});
   }
   return rows;
+}
+
+/** Open the canonical dialect and prepare its export destination behind the pinned host. */
+async function dialectExportFixture(t: test.TestContext, dir: string) {
+  const ext = await harnessWithPinnedCli(t);
+  const file = join(dir, 'export.jsonl');
+  const dialect = JSON.parse(await readFile(new URL('./fixtures/dialects/canonical.json', import.meta.url), 'utf8')) as BeadsProducerContract;
+  const dialectFields = new Set(dialect.fields.map(field => field.name));
+  return { ext, file, dialect, dialectFields };
 }
 
 test('512 random mutation/export/delta/reconciliation sequences with older replay and SDK-read reference state, seed 0x251025', async t=>{
@@ -48,11 +55,7 @@ test('512 random mutation/export/delta/reconciliation sequences with older repla
   let sender=snapshot(initial,null),recipient=structuredClone(sender);
   const saved:BeadsAcknowledgement[]=[sender];const next=random(0x251025);
   const fields=['title','description','status','type','priority','tags','assignee','parent','deadline','sprint','release','dependencies'] as const;
-  const ext=await harness();t.after(()=>ext.deactivate());
-  const oldPath=process.env.PATH;process.env.PATH=join(import.meta.dirname,'..','node_modules','.bin')+':'+oldPath;t.after(()=>{process.env.PATH=oldPath;});
-  const file=join(dir,'export.jsonl');
-  const dialect=JSON.parse(await readFile(new URL('./fixtures/dialects/canonical.json',import.meta.url),'utf8')) as BeadsProducerContract;
-  const dialectFields=new Set(dialect.fields.map(field=>field.name));
+  const { ext, file, dialect, dialectFields } = await dialectExportFixture(t, dir);
   for(let sequence=0;sequence<testDepth(512);sequence++) {
     // Each sequence contains a native mutation, a portable exchange, a retry and an older-input attempt.
     const field=fields[sequence%fields.length],id=['a','b','c'][next()%3],pmId=sourceIds.get(id)!;
@@ -135,11 +138,8 @@ test('export/upsert retains comma-bearing native tag boundaries through the SDK'
   const options:PmClientFullMutationOptions={title:'Tags',type:'Task',beadId:'tags',tags:JSON.stringify(['a,b','a','b','tag-1'])};
   const id=(await client.create(options)).item.id;
   const expected=(await client.get(id)).item.tags;
-  const ext=await harness();t.after(()=>ext.deactivate());
-  const oldPath=process.env.PATH;process.env.PATH=join(import.meta.dirname,'..','node_modules','.bin')+':'+oldPath;t.after(()=>{process.env.PATH=oldPath;});
-  const file=join(dir,'export.jsonl');
-  const dialect=JSON.parse(await readFile(new URL('./fixtures/dialects/canonical.json',import.meta.url),'utf8')) as BeadsProducerContract;
-  const dialectFields=new Set(dialect.fields.map(field=>field.name));await runExport(ext,{pmRoot,options:{output:file}});
+  const { ext, file } = await dialectExportFixture(t, dir);
+  await runExport(ext,{pmRoot,options:{output:file}});
   await runImport(ext,{pmRoot,args:[file],options:{upsert:true,'no-preserve-timestamps':true}});
   assert.deepEqual((await client.get(id)).item.tags,expected);
 });

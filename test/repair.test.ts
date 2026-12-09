@@ -1,29 +1,23 @@
 import { testDepth } from "./support/depth.ts";
 /** Dependency packet properties, exact coordinates, refusal corpora and non-git CLI acceptance. */
+import { scratchTracker, installFixtureExtension } from "./support/tracker.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, writeFile, readFile, mkdir, cp, symlink } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { PmClient, printResult } from "@unbrained/pm-cli/sdk";
+import { PmClient } from "@unbrained/pm-cli/sdk";
 import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 import { explainBeadsDependencies, previewBeadsDependencyRepair, assertBeadsRepairNumbers, beadsRepairRefusalReceipt, BeadsRepairRefusal, BEADS_REPAIR_LIMITS, type BeadsRepairLimits } from "../repair.ts";
 import { validateBeadsText, type BeadsItem } from "../index.ts";
-import { harness, runCommand } from "./helpers.ts";
+import { renderResult as rendered, harness, runCommand } from "./helpers.ts";
 
 /** Exact JSONL producer, preserving blank lines when requested by callers. */
 function jsonl(rows: BeadsItem[]): string { return rows.map(row => JSON.stringify(row)).join("\n"); }
 const ring = jsonl([{ id: "A", title: "same", dependencies: ["a"] }, { id: "a", title: "same", blocked_by: "__proto__" }, { id: "__proto__", title: "same", dependencies: [{ depends_on_id: "A", type: "blocks" }] }]);
 /** Require a structured refusal and useful retry guidance. */
 function refused(code: string) { return (error: unknown) => error instanceof BeadsRepairRefusal && error.code === code && error.remedy.length > 10 && error.exitCode === 2; }
-/** Use the public host renderer as the wire oracle, including its documented empty-array compaction. */
-function rendered(packet: unknown, json: boolean): string {
-  const saved = process.stdout.write, chunks: string[] = [];
-  process.stdout.write = ((chunk: string | Uint8Array) => { chunks.push(String(chunk)); return true; }) as typeof process.stdout.write;
-  try { printResult(packet, { json }); } finally { process.stdout.write = saved; }
-  return chunks.join("");
-}
 
 test("three of 10000 rows yield only their exact coordinates, edges and one fully valid proposal", () => {
   const rows = Array.from({ length: 10_000 }, (_, index) => ({ id: `external-${index}`, title: "identical title", description: "private synthetic body" } as BeadsItem));
@@ -184,11 +178,9 @@ test("real host handler returns typed receipts for every CLI budget and file fai
 });
 
 test("compiled CLI produces bounded JSON and TOON without git and leaves source and tracker unchanged", async t => {
-  const root = resolve(import.meta.dirname, ".."), dir = await mkdtemp(join(tmpdir(), "beads-repair-cli-")); t.after(() => rm(dir, { recursive: true, force: true }));
-  const pmRoot = join(dir, "tracker"), extension = join(pmRoot, "extensions", "pm-beads");
-  const client = new PmClient({ pmRoot, author: "cli", noExtensions: true }); await client.init("sample"); await mkdir(extension, { recursive: true });
-  for (const entry of ["dist", "manifest.json", "package.json"]) await cp(join(root, entry), join(extension, entry), { recursive: true });
-  await symlink(join(root, "node_modules"), join(extension, "node_modules"), "junction");
+  const root = resolve(import.meta.dirname, "..");
+  const { dir, pmRoot, client } = await scratchTracker(t, "beads-repair-cli-", { author: "cli", subdir: "tracker" });
+  await installFixtureExtension(pmRoot, root, join(root, "node_modules"));
   const file = join(dir, "source.jsonl"); await writeFile(file, ring);
   for (const format of ["--json", "toon"]) {
     const output = spawnSync(process.execPath, [join(root, "node_modules/@unbrained/pm-cli/dist/cli.js"), "--path", pmRoot, ...(format === "--json" ? [format] : []), "beads", "repair", file], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: "", GIT_CEILING_DIRECTORIES: tmpdir() } });

@@ -6,6 +6,7 @@ import {
 import type { ExtensionApi } from "@unbrained/pm-cli/sdk/authoring";
 import { readBeadsItemDocument } from "./item-access.ts";
 import { beadsMutationAuthor } from "./mutation.ts";
+import { isEncodableBeadId } from "./contracts.ts";
 
 /** Decode only the exact suffix emitted by the former encoder, never embedded or body markers. */
 export function legacyBeadIdentity(description: string | undefined): { id: string; description: string } | undefined {
@@ -13,7 +14,7 @@ export function legacyBeadIdentity(description: string | undefined): { id: strin
   const start = description.lastIndexOf("[bead_id: ");
   if (start < 0 || !description.endsWith("]")) return undefined;
   const id = description.slice(start + 10, -1);
-  if (!id || id.trim() !== id || id.length > 4097 || /[\[\]\r\n]/.test(id)) return undefined;
+  if (!isEncodableBeadId(id)) return undefined;
   if (start === 0) return { id, description: "" };
   if (description.slice(start - 2, start) !== "\n\n") return undefined;
   const body = description.slice(0, start - 2);

@@ -21,30 +21,11 @@ import {
   type PmListAllSpawnResult,
 } from "../index.ts";
 
-/** A complete `pm list --all --json` envelope: every receipt present, exact. */
+import { envelope } from "./helpers.ts";
+
+/** A complete envelope with the specific receipts a case needs overridden. */
 function completeEnvelope(overrides: Partial<ListAllEnvelope> = {}): ListAllEnvelope {
-  return {
-    items: [{ id: "pm-1", title: "One" }],
-    count: 1,
-    total: 1,
-    truncated: false,
-    has_more: false,
-    next_cursor: null,
-    completeness: { status: "complete", unreadable_item_count: 0, unreadable_directory_count: 0 },
-    omission_receipt: { has_omissions: false, omitted_field_group_count: 0, omitted_field_groups: [] },
-    projection: { mode: "full", fields: null },
-    filters: { status: "all", strict_read: true, no_truncate: true },
-    read_output: {
-      contract_version: 1,
-      command: "list",
-      requested_dimensions: ["include", "amount", "cost"],
-      within_budget: true,
-      strings_compacted: false,
-      rows_compacted: false,
-      result_omitted: false,
-    },
-    ...overrides,
-  } as ListAllEnvelope;
+  return { ...envelope([{ id: "pm-1", title: "One" }]), ...overrides };
 }
 
 /**

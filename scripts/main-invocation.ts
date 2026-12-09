@@ -49,3 +49,10 @@ export function isMainInvocation(argv: readonly string[], moduleUrl: string): bo
   if (entry === undefined) return false;
   return realpathSync(entry) === realpathSync(fileURLToPath(moduleUrl));
 }
+
+/** Write a tooling gate's nonempty streams and propagate its exit status. */
+export function writeGateResult({ stdout, stderr, exitCode }: { stdout: string; stderr: string; exitCode: number }): void {
+  if (stdout) process.stdout.write(`${stdout}\n`);
+  if (stderr) process.stderr.write(`${stderr}\n`);
+  process.exitCode = exitCode;
+}

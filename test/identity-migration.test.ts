@@ -1,7 +1,8 @@
 /** Read purity, explicit migration, lock guards and authors on real non-git trackers. */
 import assert from 'node:assert/strict';
+import { installFixtureExtension, scratchTracker } from "./support/tracker.ts";
 import test from 'node:test';
-import { cp, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, delimiter } from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
@@ -30,17 +31,13 @@ async function trackerBytes(dir: string): Promise<Record<string, string>> {
 }
 
 test('every read-only legacy command preserves the whole tracker bytes and history', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-pure-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  const pmRoot = join(dir, 'tracker'), extension = join(pmRoot, 'extensions', 'pm-beads');
-  const client = new PmClient({ pmRoot, author: 'fixture', noExtensions: true }); await client.init('sample');
+  const { dir, pmRoot, client } = await scratchTracker(t, 'beads-pure-', { author: 'fixture', subdir: 'tracker' });
   const item = (await client.create({ title: 'Original', description: 'Body\n\n[bead_id: legacy]' })).item;
   const input = join(dir, 'rows.jsonl'), output = join(dir, 'export.jsonl'), plan = join(dir, 'plan.json');
   const raw = '{"id":"legacy","title":"Original","description":"Body"}\n'; await writeFile(input, raw);
   await acknowledgeBeadsSnapshot(pmRoot, 'team', parseBeadsSnapshot(raw), 'fixture');
   await client.create({ title: 'Pending legacy', description: '[bead_id: pending]' });
-  await mkdir(extension, { recursive: true });
-  for (const entry of ['dist', 'manifest.json', 'package.json']) await cp(join(root, entry), join(extension, entry), { recursive: true });
-  await symlink(join(root, 'node_modules'), join(extension, 'node_modules'), 'junction');
+  await installFixtureExtension(pmRoot, root, join(root, 'node_modules'));
   // PM's derived runtime caches are initialized during fixture setup, using core
   // reads only. No Beads command runs before the byte snapshot or can pre-migrate it.
   await client.listAllComplete();
@@ -79,8 +76,7 @@ test('every read-only legacy command preserves the whole tracker bytes and histo
 });
 
 test('migration previews by default and skips peer edits at every read-to-write boundary', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-guard-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot: dir, author: 'fixture', noExtensions: true }); await client.init('sample');
+  const { dir, client } = await scratchTracker(t, 'beads-guard-', { author: 'fixture' });
   for (const boundary of ['listed', 'located', 'read', 'before_schema', 'after_schema', 'before_update', 'locked'] satisfies BeadsMigrationBoundary[]) {
     const item = (await client.create({ title: boundary, description: `Body\n\n[bead_id: ${boundary}]` })).item;
     await client.listAllComplete();
@@ -128,12 +124,8 @@ test('migration previews by default and skips peer edits at every read-to-write 
 });
 
 test('explicit migration CLI history honors author flag then environment then package default', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-authors-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  const pmRoot = join(dir, 'tracker'), extension = join(pmRoot, 'extensions', 'pm-beads');
-  const client = new PmClient({ pmRoot, author: 'fixture', noExtensions: true }); await client.init('sample');
-  await mkdir(extension, { recursive: true });
-  for (const entry of ['dist', 'manifest.json', 'package.json']) await cp(join(root, entry), join(extension, entry), { recursive: true });
-  await symlink(join(root, 'node_modules'), join(extension, 'node_modules'), 'junction');
+  const { dir, pmRoot, client } = await scratchTracker(t, 'beads-authors-', { author: 'fixture', subdir: 'tracker' });
+  await installFixtureExtension(pmRoot, root, join(root, 'node_modules'));
   for (const [author, environment, expected] of [['reviewer', 'environment', 'reviewer'], [undefined, 'environment', 'environment'], [undefined, undefined, 'pm-beads']]) {
     const item = (await client.create({ title: expected!, description: `Body\n\n[bead_id: ${expected}]` })).item;
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: '', GIT_CEILING_DIRECTORIES: tmpdir() }; delete env.PM_AUTHOR;
@@ -159,8 +151,7 @@ test('explicit migration CLI history honors author flag then environment then pa
 });
 
 test('transfer apply explicitly migrates legacy identity with the invocation author', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-transfer-migration-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot: dir, author: 'fixture', noExtensions: true }); await client.init('sample');
+  const { dir, client } = await scratchTracker(t, 'beads-transfer-migration-', { author: 'fixture' });
   const item = (await client.create({ title: 'Legacy', description: '[bead_id: old]' })).item;
   const plan = planBeadsTransfer('{"id":"new","title":"New"}', ['new'], 'team', await snapshotBeadsTransferSettings(dir));
   assert.equal((await client.get(item.id)).item.bead_id, undefined);
@@ -177,8 +168,7 @@ test('transfer apply explicitly migrates legacy identity with the invocation aut
 });
 
 test('migration skips vanished items and propagates unrelated SDK mutation failures', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-migration-errors-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot: dir, author: 'fixture', noExtensions: true }); await client.init('sample');
+  const { dir, client } = await scratchTracker(t, 'beads-migration-errors-', { author: 'fixture' });
   const item = (await client.create({ title: 'Gone', description: '[bead_id: old]' })).item;
   const located = (await locateItem(dir, item.id))!;
   const skipped = await migrateBeadIdentities(dir, 'migrator', { apply: true, async onTransition(phase) {
@@ -198,8 +188,7 @@ test('migration skips vanished items and propagates unrelated SDK mutation failu
 
 
 test('migration guards annotation-only edits and skips deletion immediately before update', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-migration-annotations-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot: dir, author: 'fixture', noExtensions: true }); await client.init('sample');
+  const { dir, client } = await scratchTracker(t, 'beads-migration-annotations-', { author: 'fixture' });
   for (const operation of ['annotation', 'delete']) {
     const item = (await client.create({ title: 'Legacy', description: '[bead_id: legacy]' })).item;
     const located = (await locateItem(dir, item.id))!;
@@ -218,8 +207,7 @@ test('migration guards annotation-only edits and skips deletion immediately befo
 });
 
 test('reconciliation requires explicit migration before replacing legacy descriptions', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-reconcile-migration-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot: dir, author: 'fixture', noExtensions: true }); await client.init('sample');
+  const { dir, client } = await scratchTracker(t, 'beads-reconcile-migration-', { author: 'fixture' });
   const item = (await client.create({ title: 'Legacy', description: 'Body\n\n[bead_id: legacy]' })).item;
   await acknowledgeBeadsSnapshot(dir, 'team', parseBeadsSnapshot('{"id":"legacy","title":"Legacy","description":"Body"}'), 'fixture');
   const incoming = parseBeadsSnapshot('{"id":"legacy","title":"Legacy","description":"Changed"}');
@@ -236,8 +224,7 @@ test('reconciliation requires explicit migration before replacing legacy descrip
 
 test('migration skips a vanished read and refuses corrupt source bytes', async t => {
   for (const action of ['vanish', 'corrupt']) {
-    const dir = await mkdtemp(join(tmpdir(), 'beads-migration-read-')); t.after(() => rm(dir, { recursive: true, force: true }));
-    const client = new PmClient({ pmRoot: dir, author: 'fixture', noExtensions: true }); await client.init('sample');
+    const { dir, client } = await scratchTracker(t, 'beads-migration-read-', { author: 'fixture' });
     const item = (await client.create({ title: 'Legacy', description: '[bead_id: legacy]' })).item;
     const located = (await locateItem(dir, item.id))!;
     const run = () => migrateBeadIdentities(dir, 'migrator', { apply: true, async onTransition(phase) {

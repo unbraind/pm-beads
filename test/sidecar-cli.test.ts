@@ -1,25 +1,18 @@
 /** Compiled sidecar workflow through the real host and a non-git tracker. */
 import assert from 'node:assert/strict';
+import { installFixtureExtension, pinnedCliBin, scratchTracker } from "./support/tracker.ts";
 import test from 'node:test';
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PmClient } from '@unbrained/pm-cli/sdk';
 
 const root = resolve(import.meta.dirname, '..');
 
 test('capture → native import/export → restore preserves unknown nested fields without git', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'beads-sidecar-cli-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const pmRoot = join(dir, 'tracker'), extension = join(pmRoot, 'extensions', 'pm-beads'), bin = join(dir, 'bin');
-  const client = new PmClient({ pmRoot, author: 'sidecar-test', noExtensions: true });
-  await client.init('sample');
-  await mkdir(extension, { recursive: true }); await mkdir(bin);
-  for (const entry of ['dist', 'manifest.json', 'package.json']) await cp(join(root, entry), join(extension, entry), { recursive: true });
-  await symlink(join(root, 'node_modules'), join(extension, 'node_modules'), 'junction');
-  await symlink(process.execPath, join(bin, 'node'));
-  await symlink(join(root, 'node_modules', '@unbrained', 'pm-cli', 'dist', 'cli.js'), join(bin, 'pm'));
+  const { dir, pmRoot, client } = await scratchTracker(t, 'beads-sidecar-cli-', { author: 'sidecar-test', subdir: 'tracker' });
+  await installFixtureExtension(pmRoot, root, join(root, 'node_modules'));
+  const bin = await pinnedCliBin(dir, root);
   /** Only node and pinned pm are on PATH, so even accidental git invocation fails. */
   const invoke = (...args: string[]) => spawnSync(process.execPath, [join(bin, 'pm'), '--path', pmRoot, '--author', 'sidecar-test', ...args], {
     cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: bin, GIT_CEILING_DIRECTORIES: tmpdir() },

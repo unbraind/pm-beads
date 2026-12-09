@@ -1,6 +1,7 @@
 import { testDepth } from "./support/depth.ts";
 import { testTime } from "./support/time.ts";
 /** Adversarial public-entrypoint checks use bounded fixtures and real filesystem operations. */
+import { canonical as canonicalFixture } from "./support/sidecar-oracle.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
@@ -82,16 +83,6 @@ function envelope(value: unknown): BeadsExtensionSidecar {
   return { ...good, records: [{ id: 'bd-one', fields: { vendor: value } }] } as BeadsExtensionSidecar;
 }
 
-
-/** Hash handcrafted envelopes exactly as the documented sorted-key integrity format. */
-function canonicalFixture(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(canonicalFixture).join(',') + ']';
-  if (value !== null && typeof value === 'object') {
-    const row = value as Record<string, unknown>;
-    return '{' + Object.keys(row).sort().map(key => JSON.stringify(key) + ':' + canonicalFixture(row[key])).join(',') + '}';
-  }
-  return JSON.stringify(value);
-}
 
 /** Deliberately bypass capture, with a valid digest so privacy is the only refusal. */
 function signedEnvelope(value: unknown): BeadsExtensionSidecar {
@@ -233,7 +224,7 @@ test('Unicode, prototype keys, malformed roots and truncation are explicit acros
   }
   assert.throws(() => captureBeadsExtensions(base, new Array(1)), refusal('invalid_input'));
   const maximumFields = Object.fromEntries(Array.from({ length: 128 }, (_, i) => [`v${i}`, i]));
-  assert.equal(captureBeadsExtensions(snapshot('0').replace('\"vendor\":0', Object.entries(maximumFields).map(([key, value]) => `\"${key}\":${value}`).join(',')), Object.keys(maximumFields)).loss.preservedFields, 128);
+  assert.equal(captureBeadsExtensions(snapshot('0').replace('"vendor":0', Object.entries(maximumFields).map(([key, value]) => `"${key}":${value}`).join(',')), Object.keys(maximumFields)).loss.preservedFields, 128);
   const nullPrototype = Object.assign(Object.create(null) as Record<string, number>, { n: 1 });
   const captured = captureBeadsExtensions(snapshot(JSON.stringify(nullPrototype)), ['vendor']);
   captured.records[0].fields.vendor = nullPrototype;

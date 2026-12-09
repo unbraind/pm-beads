@@ -1,30 +1,24 @@
 import { testTime } from "./support/time.ts";
 import { testDepth } from "./support/depth.ts";
 /** Deterministic producer-contract forecasts, boundary fuzzing and guard equivalence. */
+import { scratchTracker, installFixtureExtension } from "./support/tracker.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile, mkdtemp, writeFile, rm, mkdir, cp, symlink } from "node:fs/promises";
+import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { forecastBeadsDialect, assertBeadsDialectImportable, assertBeadsDialectForecast, parseBeadsProducerContract, readBeadsProducerContract, beadsDialectRefusalReceipt, BeadsDialectRefusal,
   type BeadsProducerContract } from "../forecast.ts";
 import { captureBeadsExtensions } from "../sidecar.ts";
-import { harness, runCommand, runImport } from "./helpers.ts";
-import { PmClient, printResult } from "@unbrained/pm-cli/sdk";
+import { runImportEntrypoint, renderResult as render, harness, runCommand, runImport } from "./helpers.ts";
+import { PmClient } from "@unbrained/pm-cli/sdk";
 import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 
 const minimal: BeadsProducerContract = {schema:1,producer:"minimal/v1",fields:[{name:"id",kind:"text"},{name:"title",kind:"text"}]};
 const row = '{"id":"a","title":" A "}';
 /** Assert stable failure categories and safe remedies. */
 function refused(code: string) { return (error: unknown) => error instanceof BeadsDialectRefusal && error.code === code && error.exitCode === 2 && error.remedy.length > 15; }
-/** Render with the actual host wire encoder. */
-function render(value: unknown, json: boolean): string {
-  const previous = process.stdout.write, chunks: string[] = [];
-  process.stdout.write = ((chunk: string | Uint8Array) => { chunks.push(String(chunk)); return true; }) as typeof process.stdout.write;
-  try { printResult(value, {json}); } finally { process.stdout.write = previous; }
-  return chunks.join("");
-}
 
 test("two named fixture contracts deterministically forecast all fields in compact TOON and JSON", async () => {
   const canonical = parseBeadsProducerContract(await readFile(new URL("./fixtures/dialects/canonical.json", import.meta.url), "utf8"));
@@ -118,16 +112,14 @@ test("bounded contract file I/O, CLI receipts and both importer guards work with
     assert.equal((await client.listAllComplete()).items.length,0);
   }
   // GH-1665 applies CLI string coercion before either importer guard runs.
-  for(const command of ["native","beads-import"]) {
-    for(const dialect of [" ","","\t",null]) {
-      const opts={pmRoot,args:[source],options:{dialect}};
-      await assert.rejects(command==="native"?runImport(ext,opts):runCommand(ext,{...opts,command}),refused("invalid_contract"));
-      assert.equal((await client.listAllComplete()).items.length,0);
-    }
-    for(const dialect of [false,42]) {
-      const opts={pmRoot,args:[source],options:{dialect}};
-      await assert.rejects(command==="native"?runImport(ext,opts):runCommand(ext,{...opts,command}),refused("io_error"));
-      assert.equal((await client.listAllComplete()).items.length,0);
+  for (const command of ["native", "beads-import"]) {
+    for (const [dialect, code] of [
+      [" ", "invalid_contract"], ["", "invalid_contract"], ["\t", "invalid_contract"], [null, "invalid_contract"],
+      [false, "io_error"], [42, "io_error"],
+    ] as const) {
+      const opts = { pmRoot, args: [source], options: { dialect } };
+      await assert.rejects(runImportEntrypoint(ext, command, opts), refused(code));
+      assert.equal((await client.listAllComplete()).items.length, 0);
     }
   }
   await writeFile(file,JSON.stringify(minimal));
@@ -155,11 +147,10 @@ test("512 seeded producer contracts validate and emit finite deterministic forec
 });
 
 test("compiled forecast JSON/TOON succeeds with git absent and leaves a non-git tracker unchanged",async t=>{
-  const dir=await mkdtemp(join(tmpdir(),"beads-forecast-nogit-"));t.after(()=>rm(dir,{recursive:true,force:true}));
-  const root=resolve(import.meta.dirname,".."),pmRoot=join(dir,"tracker"),client=new PmClient({pmRoot,noExtensions:true,author:"forecast"});await client.init("sample");
-  const before=(await client.listAllComplete()).items,extension=join(pmRoot,"extensions","pm-beads");await mkdir(extension,{recursive:true});
-  for(const entry of ["dist","package.json","manifest.json"])await cp(join(root,entry),join(extension,entry),{recursive:true});
-  await symlink(join(root,"node_modules"),join(extension,"node_modules"),"junction");
+  const root = resolve(import.meta.dirname, "..");
+  const { dir, pmRoot, client } = await scratchTracker(t, "beads-forecast-nogit-", { author: "forecast", subdir: "tracker" });
+  const before=(await client.listAllComplete()).items;
+  await installFixtureExtension(pmRoot, root, join(root, "node_modules"));
   const contractFile=join(dir,"producer.json");await writeFile(contractFile,JSON.stringify(minimal));
   for(const format of ["json","toon"]) {
     const result=spawnSync(process.execPath,[join(root,"node_modules/@unbrained/pm-cli/dist/cli.js"),"--path",pmRoot,...(format==="json"?["--json"]:[]),"beads","forecast",contractFile],{

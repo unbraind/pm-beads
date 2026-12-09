@@ -1,5 +1,6 @@
 import { testDepth } from "../support/depth.ts";
 /** Deterministic JSON fuzzing with a hard parent deadline and real non-git tracker/filesystem checks. */
+import { canonical } from "../support/sidecar-oracle.ts";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -31,15 +32,6 @@ function jsonValue(depth = 0): string {
   generated.add('deep');
   const nesting = 20 + random(120);
   return '['.repeat(nesting) + '0' + ']'.repeat(nesting);
-}
-/** Independent canonical digest keeps valid random payloads on the integrity-verification path. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
-  if (value !== null && typeof value === 'object') {
-    const row = value as Record<string, unknown>;
-    return '{' + Object.keys(row).sort().map(key => JSON.stringify(key) + ':' + canonical(row[key])).join(',') + '}';
-  }
-  return JSON.stringify(value);
 }
 /** Fingerprint all files outside the explicitly allowed input and destination. */
 async function fingerprint(directory: string, excluded: Set<string>): Promise<string> {

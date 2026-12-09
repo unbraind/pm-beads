@@ -1,0 +1,15 @@
+id: pm-beads-syic
+title: Refresh the historical public SDK differential for explicit empty labels
+description: "The manual public SDK differential still compares against historical ref 5563525 and treats all export differences as regressions. Unchanged origin/main at b184924 and the #270 branch both fail that assertion because the current exporter emits explicit empty labels, which the historical baseline omits. Keep the current export contract. Update the differential oracle to account for the intentional labels representation and still reject unrelated output drift."
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-09T07:57:25.783Z"
+updated_at: "2026-12-09T07:57:38.859Z"
+author: codex-sol
+files[1]{path,scope,note}:
+  test/public-sdk-differential.ts,project,Historical baseline export comparison
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node test/public-sdk-differential.ts,project,codex-sol,"2026-12-09T07:57:38.822Z",local_mutation,quality/lint-duplication-gates-270
+body: ""

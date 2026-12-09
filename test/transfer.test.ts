@@ -7,7 +7,7 @@ import { mkdtemp, readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PmClient, WorkspaceTransactionInterruptedError, getHistoryPath, readSettings, type WorkspaceTransactionTransitionContext } from '@unbrained/pm-cli/sdk';
-import { planBeadsTransfer as buildTransfer, snapshotBeadsTransferSettings, applyBeadsTransfer, summarizeBeadsTransfer, BeadsTransferRefusal, type BeadsTransferPlan, type BeadsTransferLimits } from '../transfer.ts';
+import { planBeadsTransfer as buildTransfer, snapshotBeadsTransferSettings, applyBeadsTransfer, summarizeBeadsTransfer, BeadsTransferRefusal, type BeadsTransferPlan, type BeadsTransferLimits, type BeadsTransferReceipt } from '../transfer.ts';
 import { harness, runCommand } from './helpers.ts';
 
 // The synchronous planner consumes an explicit snapshot from a real default receiver.
@@ -49,6 +49,12 @@ async function reservedIdentity(pmRoot: string, p: BeadsTransferPlan, id: string
 }
 /** Deterministic transition identity used for exhaustive boundary injection. */
 function boundary(c: WorkspaceTransactionTransitionContext): string { return `${c.transition}:${c.stepId ?? ''}`; }
+
+/** A foreign blocker and the row depending on it are refused independently. */
+function assertForeignBlockerRefusals(result: BeadsTransferReceipt): void {
+  assert.equal(result.rows.find(r => r.id === 'b')!.reason, 'foreign_record');
+  assert.equal(result.rows.find(r => r.id === 'a')!.reason, 'dependency_unavailable');
+}
 
 test('closure includes late blockers and parents, orders them first, and refuses measured limits', () => {
   const p = plan();
@@ -141,8 +147,7 @@ test('foreign records and missing or corrupt foreign histories are skipped with 
     const before = await readFile(history, 'utf8').catch(() => 'missing');
     const result = await applyBeadsTransfer(pmRoot, p, 'transfer-test');
     assert.equal(result.skipped, 2); assert.equal(result.transferred, 1); assert.equal(result.complete, true);
-    assert.equal(result.rows.find(r => r.id === 'b')!.reason, 'foreign_record');
-    assert.equal(result.rows.find(r => r.id === 'a')!.reason, 'dependency_unavailable');
+    assertForeignBlockerRefusals(result);
     assert.equal(await readFile(history, 'utf8').catch(() => 'missing'), before);
   }
 });
@@ -256,8 +261,7 @@ test('foreign tombstoned identities remain reserved and skip without attempting 
   const history = await readFile(getHistoryPath(pmRoot, pmId), 'utf8');
   const result = await applyBeadsTransfer(pmRoot, p, 'test');
   assert.equal(result.skipped, 2); assert.equal(result.transferred, 1);
-  assert.equal(result.rows.find(r => r.id === 'b')!.reason, 'foreign_record');
-  assert.equal(result.rows.find(r => r.id === 'a')!.reason, 'dependency_unavailable');
+  assertForeignBlockerRefusals(result);
   assert.equal(await readFile(getHistoryPath(pmRoot, pmId), 'utf8'), history);
   const replay = await applyBeadsTransfer(pmRoot, p, 'peer');
   assert.equal(replay.skipped, 2);

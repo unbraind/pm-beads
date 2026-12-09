@@ -1,5 +1,6 @@
 import { testDepth } from "./support/depth.ts";
 /** Producer/consumer agreement and strict Unicode identity order using real non-git SDK trackers. */
+import { seededRandom as random } from "./support/seeded.ts";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
@@ -17,8 +18,6 @@ import { validateBeadsRecords, validateBeadsAcknowledgement, compareBeadsIdentit
   BEADS_RECORDS_SCHEMA, BEADS_ACKNOWLEDGEMENT_SCHEMA, validateBeadsSchema, checkBeadsSchema, BeadsSnapshotSchemaError } from '../snapshot-schema.ts';
 
 const identities=['é','e\u0301','É','E\u0301','a','A','Z','z','I','İ','i','ı','o','ο','о','a\u200d','Å','A\u030a','𐀀','\ue000'];
-/** Reproducible generator mixes both high and low bits before choosing variants. */
-function random(seed:number) {let state=seed;return ()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return(state^(state>>>16))>>>0;};}
 /** Exact persisted format; input order and property order are intentionally preserved. */
 function ack(records:SnapshotRecord[],previous:string|null=null,source='producer'):BeadsAcknowledgement {const data={source,previous,records};return{schema:1,...data,revision:beadsAcknowledgementDigest(data)};}
 /** Both transport modes, exact revision preservation, previous output reuse and immutable inputs. */

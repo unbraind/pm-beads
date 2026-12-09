@@ -10,6 +10,7 @@
  */
 
 import assert from "node:assert/strict";
+import { scratchTracker } from "./support/tracker.ts";
 import test from "node:test";
 
 import {
@@ -17,8 +18,7 @@ import {
   EXIT_CODE,
   parseBeadsFile,
 } from "../index.ts";
-import {CHMOD_ROOT_SKIP, EXISTING_MARKER_ITEM, envelope, harness, jsonl, runCommand, runConfiguredImport, runImport, stubScenario, type ImportResult} from "./helpers.ts";
-import { PmClient } from "@unbrained/pm-cli/sdk";
+import {CHMOD_ROOT_SKIP, EXISTING_MARKER_ITEM, envelope, harness, jsonl, runCommand, runConfiguredImport, runImport, stubScenario, type ImportResult, type StubScenario} from "./helpers.ts";
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -29,13 +29,27 @@ import { fileURLToPath } from "node:url";
 // directory being the repository root.
 const REPO_BIN_DIR = dirname(fileURLToPath(import.meta.resolve("../node_modules/.bin/pm")));
 
+/** Write the standard input file for a scripted import. */
+function writeImportRows(s: StubScenario, rows: Parameters<typeof jsonl>[0]): string {
+  const file = s.jsonlPath("in.jsonl");
+  writeFileSync(file, jsonl(rows), "utf-8");
+  return file;
+}
+
+/** Run the import against the harness's scripted workspace. */
+function importFromStub(
+  ext: Awaited<ReturnType<typeof harness>>, s: StubScenario, file: string, options: Record<string, unknown> = {},
+): Promise<ImportResult> {
+  return runImport(ext, { args: [file], options, pmRoot: join(s.dir, "ws") });
+}
+
 test("an empty input file reports zero imports without spawning any pm command", async () => {
   const ext = await harness();
   const s = stubScenario({});
   try {
     const file = s.jsonlPath("empty.jsonl");
     writeFileSync(file, "\n\n", "utf-8");
-    const result = await runImport(ext, { args: [file], options: {}, pmRoot: join(s.dir, "ws") });
+    const result = await importFromStub(ext, s, file);
     assert.deepEqual(result, { imported: 0, skipped: 0 });
     assert.deepEqual(s.logLines(), []);
   } finally {
@@ -44,50 +58,33 @@ test("an empty input file reports zero imports without spawning any pm command",
   }
 });
 
-test("--upsert without preserved ids is a usage error", async () => {
-  const ext = await harness();
-  const s = stubScenario({});
-  try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "A" }]), "utf-8");
-    await assert.rejects(
-      () => runImport(ext, { args: [file], options: { upsert: true, "no-preserve-ids": true }, pmRoot: join(s.dir, "ws") }),
-      (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.USAGE && /--upsert requires/.test(err.message),
-    );
-  } finally {
-    await ext.deactivate();
-    s.restorePath();
-  }
-});
-
-test("--merge-strategy without --upsert is a usage error", async () => {
-  const ext = await harness();
-  const s = stubScenario({});
-  try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "A" }]), "utf-8");
-    await assert.rejects(
-      () => runImport(ext, { args: [file], options: { "merge-strategy": "skip" }, pmRoot: join(s.dir, "ws") }),
-      (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.USAGE && /only applies with --upsert/.test(err.message),
-    );
-  } finally {
-    await ext.deactivate();
-    s.restorePath();
-  }
-});
+for (const [name, options, message] of [
+  ["--upsert without preserved ids is a usage error", { upsert: true, "no-preserve-ids": true }, /--upsert requires/],
+  ["--merge-strategy without --upsert is a usage error", { "merge-strategy": "skip" }, /only applies with --upsert/],
+] as const) {
+  test(name, async () => {
+    const ext = await harness();
+    const s = stubScenario({});
+    try {
+      const file = writeImportRows(s, [{ id: "bd-1", title: "A" }]);
+      await assert.rejects(
+        () => importFromStub(ext, s, file, options),
+        (err: unknown) => err instanceof CommandError && err.exitCode === EXIT_CODE.USAGE && message.test(err.message),
+      );
+    } finally {
+      await ext.deactivate();
+      s.restorePath();
+    }
+  });
+}
 
 test("merge-strategy fail aborts before any write when a bead id already exists in the workspace", async () => {
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([EXISTING_MARKER_ITEM]) });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "A" }]), "utf-8");
+    const file = writeImportRows(s, [{ id: "bd-1", title: "A" }]);
     await assert.rejects(
-      () => runImport(ext, {
-        args: [file],
-        options: { upsert: true, "merge-strategy": "fail" },
-        pmRoot: join(s.dir, "ws"),
-      }),
+      () => importFromStub(ext, s, file, { upsert: true, "merge-strategy": "fail" }),
       (err: unknown) => {
         assert.ok(err instanceof CommandError && /already imported as pm-existing-1/.test(err.message));
         // All-or-nothing: only the list read may have happened, no writes.
@@ -105,17 +102,12 @@ test("merge-strategy fail aborts when the same bead id appears twice in the inpu
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([]) });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-9", title: "First" },
       { id: "bd-9", title: "Second" },
-    ]), "utf-8");
+    ]);
     await assert.rejects(
-      () => runImport(ext, {
-        args: [file],
-        options: { upsert: true, "merge-strategy": "fail" },
-        pmRoot: join(s.dir, "ws"),
-      }),
+      () => importFromStub(ext, s, file, { upsert: true, "merge-strategy": "fail" }),
       (err: unknown) => err instanceof CommandError && /appears more than once in the input \(records 1 and 2\)/.test(err.message),
     );
   } finally {
@@ -128,16 +120,11 @@ test("dry-run previews creates per batch without writing anything", async () => 
   const ext = await harness();
   const s = stubScenario({});
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-1", title: "One" },
       { id: "bd-2", title: "Two" },
-    ]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { "dry-run": true, "batch-size": "1" },
-      pmRoot: join(s.dir, "ws"),
-    });
+    ]);
+    const result = await importFromStub(ext, s, file, { "dry-run": true, "batch-size": "1" });
     assert.equal(result.wouldImport, 2);
     assert.equal(result.batches, 2);
     assert.deepEqual(s.logLines(), []);
@@ -154,12 +141,11 @@ test("a successful import wires blocker edges and parent links to the created id
     create: {},
   });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-1", title: "Parent task", priority: 1, labels: ["core"], assignee: "ana", sprint: "S1", release: "R1", deadline: "2030-01-02T03:04:05Z" },
       { id: "bd-2", title: "Child task", parent: "bd-1", dependencies: [{ depends_on_id: "bd-1" }] },
-    ]), "utf-8");
-    const result = await runImport(ext, { args: [file], options: {}, pmRoot: join(s.dir, "ws") });
+    ]);
+    const result = await importFromStub(ext, s, file);
     assert.equal(result.imported, 2);
     assert.equal(result.dependencies, 1);
     assert.equal(result.parents, 1);
@@ -185,16 +171,11 @@ test("merge-strategy skip leaves matched items untouched but keeps their edges r
     listEnvelope: envelope([EXISTING_MARKER_ITEM]),
   });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-1", title: "Existing" },
       { id: "bd-2", title: "Blocked by existing", dependencies: ["bd-1"] },
-    ]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { upsert: true, "merge-strategy": "skip" },
-      pmRoot: join(s.dir, "ws"),
-    });
+    ]);
+    const result = await importFromStub(ext, s, file, { upsert: true, "merge-strategy": "skip" });
     assert.equal(result.imported, 1);
     assert.equal(result.skipped, 1);
     assert.ok(!s.logLines().some((argv) => argv.includes("update") && !argv.includes("--dep")),
@@ -216,16 +197,11 @@ test("upsert update omits an unchanged status, routes closed through pm close, a
     ]),
   });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-1", title: "Existing", status: "closed", close_reason: "done upstream", closed_at: "2029-05-05T05:05:05Z" },
       { id: "bd-2", title: "Already closed", status: "closed", dependencies: ["bd-1"] },
-    ]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { upsert: true },
-      pmRoot: join(s.dir, "ws"),
-    });
+    ]);
+    const result = await importFromStub(ext, s, file, { upsert: true });
     assert.equal(result.updated, 2);
     const closeCalls = s.logLines().filter((argv) => argv.includes("close"));
     assert.equal(closeCalls.length, 1, "an already-closed item is not closed again");
@@ -248,13 +224,8 @@ test("a strict-type rejection on update retries once without --type and preserve
     update: { invalidTypeTimes: 1 },
   });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "Synonym typed", issue_type: "bug" }]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { upsert: true },
-      pmRoot: join(s.dir, "ws"),
-    });
+    const file = writeImportRows(s, [{ id: "bd-1", title: "Synonym typed", issue_type: "bug" }]);
+    const result = await importFromStub(ext, s, file, { upsert: true });
     assert.equal(result.updated, 1);
     const titleUpdates = s.logLines().filter((argv) =>
       argv.includes("update") && !argv.some((a) => ["--dep", "--replace-deps", "--clear-deps", "--parent"].includes(a)));
@@ -272,16 +243,11 @@ test("a failed update counts the record as skipped and still resolves other reco
     update: { fail: true },
   });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-1", title: "Broken" },
       { id: "bd-3", title: "Depends on broken", dependencies: ["bd-1"] },
-    ]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { upsert: true },
-      pmRoot: join(s.dir, "ws"),
-    });
+    ]);
+    const result = await importFromStub(ext, s, file, { upsert: true });
     assert.ok(s.logLines().some(argv => argv.includes("update") && argv.includes("--title") && argv.includes("Broken")), "the structured item reaches the failing update transport");
     assert.equal(result.updated, 0);
     assert.equal(result.skipped, 1);
@@ -297,10 +263,9 @@ test("when every attempted record fails the import throws instead of reporting s
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([]), create: { fail: true } });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "Doomed" }]), "utf-8");
+    const file = writeImportRows(s, [{ id: "bd-1", title: "Doomed" }]);
     await assert.rejects(
-      () => runImport(ext, { args: [file], options: {}, pmRoot: join(s.dir, "ws") }),
+      () => importFromStub(ext, s, file),
       (err: unknown) => err instanceof CommandError && /No items imported — all 1 attempted record\(s\) failed\./.test(err.message),
     );
   } finally {
@@ -313,10 +278,9 @@ test("a create that succeeds without a usable id fails that record, not the impo
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([]), create: { noId: true } });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "Ghost" }]), "utf-8");
+    const file = writeImportRows(s, [{ id: "bd-1", title: "Ghost" }]);
     await assert.rejects(
-      () => runImport(ext, { args: [file], options: {}, pmRoot: join(s.dir, "ws") }),
+      () => importFromStub(ext, s, file),
       (err: unknown) => err instanceof CommandError && /No items imported/.test(err.message),
     );
     // The child exited 0 — the record failed on id extraction, not on the spawn.
@@ -341,7 +305,7 @@ test("a failed terminal close on a fresh create counts the record as failed", as
       { id: "bd-1", title: "Healthy" },
       { id: "bd-2", title: "Closed upstream", status: "done" },
     ]), "utf-8");
-    const result = await runImport(ext, { args: [file], options: {}, pmRoot: join(s.dir, "ws") });
+    const result = await importFromStub(ext, s, file);
     assert.equal(result.imported, 1);
     assert.equal(result.skipped, 1);
     assert.ok(s.logLines().some((argv) => argv.includes("close") && argv.includes("--reason")));
@@ -359,12 +323,11 @@ test("dependency-edge and parent-link failures degrade to warnings, not crashes"
     parentFail: true,
   });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-1", title: "Anchor" },
       { id: "bd-2", title: "Wired", dependencies: ["bd-1"], parent: "bd-1" },
-    ]), "utf-8");
-    const result = await runImport(ext, { args: [file], options: {}, pmRoot: join(s.dir, "ws") });
+    ]);
+    const result = await importFromStub(ext, s, file);
     assert.equal(result.imported, 2);
     assert.equal(result.dependencies ?? 0, 0);
     assert.equal(result.parents ?? 0, 0);
@@ -391,8 +354,7 @@ test("source timestamps are explicitly skipped without item or history writes", 
   const original = 'id: pm-stub-1\ntitle: T\ncreated_at: "2000-01-01T00:00:00.000Z"\n';
   const s = scenarioWithItem(original);
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "Timed", created_at: ISO, updated_at: ISO }]), "utf-8");
+    const file = writeImportRows(s, [{ id: "bd-1", title: "Timed", created_at: ISO, updated_at: ISO }]);
     const result = await runImport(ext, { args: [file], options: {}, pmRoot: s.dir });
     assert.equal(result.timestamped ?? 0, 0);
     assert.equal(readFileSync(join(s.dir, "tasks", "pm-stub-1.toon"), "utf-8"), original);
@@ -404,8 +366,7 @@ test("records without valid timestamps skip the timestamp pass", async () => {
   const ext = await harness();
   const s = scenarioWithItem("id: pm-stub-1\ntitle: T\n");
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "Untimed" }, { id: "bd-2", title: "Invalid time", created_at: "bad" }]), "utf-8");
+    const file = writeImportRows(s, [{ id: "bd-1", title: "Untimed" }, { id: "bd-2", title: "Invalid time", created_at: "bad" }]);
     const result = await runImport(ext, { args: [file], options: {}, pmRoot: s.dir });
     assert.equal(result.timestamped ?? 0, 0);
   } finally { await ext.deactivate(); s.restorePath(); }
@@ -430,16 +391,11 @@ test("a row filter excludes matching records from a real import and reports the 
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([]) });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-keep", title: "Keep", issue_type: "bug" },
       { id: "bd-skip", title: "Skip", issue_type: "task" },
-    ]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { "filter-type": "bug" },
-      pmRoot: join(s.dir, "ws"),
-    });
+    ]);
+    const result = await importFromStub(ext, s, file, { "filter-type": "bug" });
     assert.equal(result.imported, 1);
     assert.equal(result.filtered, 1);
     const createdTitles = s.logLines().filter((argv) => argv.includes("create"));
@@ -457,18 +413,13 @@ test("a failed dependency replace on an upserted item degrades to a warning", as
     depFail: true,
   });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       // The workspace-matched bead (bd-1 via the marker) carries edges itself,
       // so its UPSERT path takes the failing --replace-deps call.
       { id: "bd-1", title: "Existing", dependencies: ["bd-3"] },
       { id: "bd-3", title: "Fresh anchor" },
-    ]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { upsert: true },
-      pmRoot: join(s.dir, "ws"),
-    });
+    ]);
+    const result = await importFromStub(ext, s, file, { upsert: true });
     // bd-1 is upserted WITH edges → the --replace-deps call fails → warning.
     assert.ok(s.logLines().some((argv) => argv.includes("--replace-deps")));
     assert.equal(result.dependencies ?? 0, 0);
@@ -482,8 +433,7 @@ test("the legacy beads-import alias command runs the same import core", async ()
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([]) });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-alias", title: "Via alias" }]), "utf-8");
+    const file = writeImportRows(s, [{ id: "bd-alias", title: "Via alias" }]);
     const result = (await runCommand(ext, {
       command: "beads-import",
       args: [file],
@@ -507,9 +457,8 @@ test("a cross-workspace dependency that resolves in the workspace skips its edge
     // (the scripted pm) supplies the workspace marker ids.
     mkdirSync(join(s.dir, "ws"), { recursive: true });
     chmodSync(join(s.dir, "ws"), 0o000);
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-new", title: "Depends on old", dependencies: ["bd-old"] }]), "utf-8");
-    const result = await runImport(ext, { args: [file], options: {}, pmRoot: join(s.dir, "ws") });
+    const file = writeImportRows(s, [{ id: "bd-new", title: "Depends on old", dependencies: ["bd-old"] }]);
+    const result = await importFromStub(ext, s, file);
     assert.equal(result.imported, 1);
     // bd-old is not imported this run, so the edge is skipped (not dangling).
     assert.ok(!s.logLines().some((argv) => argv.includes("--dep")));
@@ -524,16 +473,11 @@ test("--tags overrides record labels; --no-preserve-timestamps skips pass three"
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([]) });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-t1", title: "Tagged", labels: ["from-record"], created_at: "2026-01-01T00:00:00.000Z" },
       { id: "bd-t2", name: "Name Field Wins" },
-    ]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { tags: "override-all", "no-preserve-timestamps": true },
-      pmRoot: join(s.dir, "ws"),
-    });
+    ]);
+    const result = await importFromStub(ext, s, file, { tags: "override-all", "no-preserve-timestamps": true });
     assert.equal(result.imported, 2);
     assert.equal(result.timestamped ?? 0, 0, "timestamps are not preserved when opted out");
     const firstCreate = s.logLines().find((argv) => argv.includes("create"))!;
@@ -589,16 +533,11 @@ test("--no-preserve-ids imports without bead markers and --batch-size batches re
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([]) });
   try {
-    const file = s.jsonlPath("in.jsonl");
-    writeFileSync(file, jsonl([
+    const file = writeImportRows(s, [
       { id: "bd-a", title: "A" },
       { id: "bd-b", title: "B" },
-    ]), "utf-8");
-    const result = await runImport(ext, {
-      args: [file],
-      options: { "no-preserve-ids": true, "batch-size": "1" },
-      pmRoot: join(s.dir, "ws"),
-    });
+    ]);
+    const result = await importFromStub(ext, s, file, { "no-preserve-ids": true, "batch-size": "1" });
     assert.equal(result.imported, 2);
     assert.equal(result.batches, 2);
     for (const create of s.logLines().filter((argv) => argv.includes("create"))) {
@@ -613,10 +552,7 @@ test("--no-preserve-ids imports without bead markers and --batch-size batches re
 test("the configured legacy beads-import alias also falls back to the file key", async t => {
   const ext = await harness();
   t.after(() => ext.deactivate());
-  const pmRoot = mkdtempSync(join(tmpdir(), "beads-configured-alias-"));
-  t.after(() => rmSync(pmRoot, { recursive: true, force: true }));
-  const client = new PmClient({ pmRoot, author: "fixture", noExtensions: true });
-  await client.init("sample");
+  const { pmRoot, client } = await scratchTracker(t, "beads-configured-alias-", { author: "fixture" });
   const file = join(pmRoot, "opt.jsonl");
   writeFileSync(file, jsonl([{ id: "bd-opt2", title: "Via alias option" }]), "utf-8");
   await assert.rejects(runCommand(ext, { command: "beads-import", options: { file }, pmRoot }), { code: "unknown_option" });

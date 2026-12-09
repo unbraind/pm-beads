@@ -40,7 +40,7 @@ import { testTime } from "../test/support/time.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { isMainInvocation } from "./main-invocation.ts";
+import { isMainInvocation, writeGateResult } from "./main-invocation.ts";
 
 export { isMainInvocation };
 
@@ -564,10 +564,7 @@ export function collectReportedFiles(lcovPath: string, repoRoot: string): Set<st
  * @param root - Absolute repository root to measure.
  */
 export function main(root: string): void {
-  const result = runGate(root);
-  if (result.stdout) process.stdout.write(`${result.stdout}\n`);
-  if (result.stderr) process.stderr.write(`${result.stderr}\n`);
-  process.exitCode = result.exitCode;
+  writeGateResult(runGate(root));
 }
 
 // Run the gate only as main; see scripts/main-invocation.ts for the guard's

@@ -26,6 +26,20 @@ import { fileURLToPath } from "node:url";
 
 const PM_BIN = fileURLToPath(import.meta.resolve("../node_modules/.bin/pm"));
 
+/** Preserve the structural exit assertion while collecting the command stderr. */
+function validationFailure(error: unknown): { valid: false } {
+  assert.ok(error instanceof CommandError && error.exitCode === EXIT_CODE.GENERIC_FAILURE);
+  return { valid: false };
+}
+
+/** Force the SDK read to fail while allowing the test to exercise the CLI fallback. */
+function unreadableWorkspace(s: ReturnType<typeof stubScenario>): string {
+  const root = join(s.dir, "ws");
+  mkdirSync(root, { recursive: true });
+  chmodSync(root, 0o000);
+  return root;
+}
+
 test("validate without a file argument is a usage error", async () => {
   const ext = await harness();
   try {
@@ -144,13 +158,7 @@ test("--no-workspace keeps a resolvable-in-workspace dependency a hard error", a
         args: [file],
         options: { "no-workspace": true },
         pmRoot: join(s.dir, "ws"),
-      }).then(
-        (r) => r,
-        (err: unknown) => {
-          assert.ok(err instanceof CommandError && err.exitCode === EXIT_CODE.GENERIC_FAILURE);
-          return { valid: false };
-        },
-      ),
+      }).catch(validationFailure),
     );
     assert.ok(lines.some((l) => l.includes('references unknown bead id "bd-real"')),
       "without the cross-check, an edge that would resolve in the workspace stays dangling");
@@ -172,13 +180,7 @@ test("a nonexistent pm root legitimately degrades the cross-check instead of fai
         args: [file],
         options: {},
         pmRoot: join(s.dir, "never-initialized"),
-      }).then(
-        (r) => r,
-        (err: unknown) => {
-          assert.ok(err instanceof CommandError && err.exitCode === EXIT_CODE.GENERIC_FAILURE);
-          return { valid: false };
-        },
-      ),
+      }).catch(validationFailure),
     );
     assert.ok(lines.some((l) => l.includes('references unknown bead id "bd-gone"')),
       "a missing root degrades the cross-check, so the edge stays a hard dangling error");
@@ -198,9 +200,7 @@ test("an unreadable root falls back to the CLI read and downgrades resolvable ed
   try {
     // The SDK store refuses an unreadable root while existsSync still passes —
     // exactly the split that makes the CLI fallback the correct next step.
-    const ws = join(s.dir, "ws");
-    mkdirSync(ws, { recursive: true });
-    chmodSync(ws, 0o000);
+    const ws = unreadableWorkspace(s);
     const file = s.jsonlPath("dep.jsonl");
     writeFileSync(file, jsonl([{ id: "bd-1", title: "Dependent", dependencies: ["bd-real"] }]), "utf-8");
     const { result: report } = await captureStderrAsync(() =>
@@ -225,9 +225,7 @@ test("a failing CLI fallback propagates instead of feeding the gate an empty cro
   const ext = await harness();
   const s = stubScenario({ listFail: { status: 7, stderr: "workspace exploded" } });
   try {
-    const ws = join(s.dir, "ws");
-    mkdirSync(ws, { recursive: true });
-    chmodSync(ws, 0o000); // SDK refuses; the fallback must run and fail loudly
+    const ws = unreadableWorkspace(s);
     const file = s.jsonlPath("dep.jsonl");
     writeFileSync(file, jsonl([{ id: "bd-1", title: "Dependent" }]), "utf-8");
     await assert.rejects(

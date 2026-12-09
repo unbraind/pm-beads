@@ -11,7 +11,7 @@ import {
   canonicalBeadsRecord, parseBeadsSnapshot, reconcileBeadsSnapshots, summarizeBeadsReconciliation,
   acknowledgeBeadsSnapshot, readBeadsAcknowledgement, readLiveBeadsSnapshot,
   planBeadsReconciliation, applyBeadsReconciliation, BeadsReconcileRefusal,
-  type BeadsAcknowledgement, type LiveSnapshotRecord, type SnapshotRecord,
+  type BeadsApplyOptions, type BeadsAcknowledgement, type LiveSnapshotRecord, type SnapshotRecord,
 } from "../reconcile.ts";
 import { migrateBeadIdentities } from "../identity.ts";
 import { encodeBeadId } from "../index.ts";
@@ -37,6 +37,32 @@ async function fixture(t: test.TestContext) {
 /** Seed one exact external identity in a real tracker. */
 async function seed(client: PmClient, id = "bd-one", title = "Initial") {
   return (await client.create({ title, type: "Task", description: encodeBeadId("", id) })).item.id as string;
+}
+
+/** Acknowledge the SDK observation and copy exactly the writable snapshot fields. */
+async function cloneAcknowledgedRows(pmRoot: string): Promise<SnapshotRecord[]> {
+  const initial = await readLiveBeadsSnapshot(pmRoot);
+  await acknowledgeBeadsSnapshot(pmRoot, "team", initial, "reconcile-test");
+  return initial.map(({ id, fields }) => ({ id, fields: { ...fields } }));
+}
+
+/** Preview an external title edit against a seeded baseline for mutation and recovery tests. */
+async function previewUpdatedTask(t: test.TestContext, ...additional: SnapshotRecord[]) {
+  const { pmRoot, client } = await fixture(t);
+  const id = await seed(client);
+  await acknowledgeBeadsSnapshot(pmRoot, "team", [row()], "reconcile-test");
+  const plan = await planBeadsReconciliation(pmRoot, "team", [row("bd-one", "External"), ...additional]);
+  return { pmRoot, client, id, plan };
+}
+
+/** Write the historical unbound envelope with its original revision algorithm and encoding. */
+async function writeLegacyAcknowledgement(pmRoot: string, previous: string | null, records: SnapshotRecord[]) {
+  const data = { source: "team", previous, records };
+  const revision = createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  const path = join(pmRoot, "beads", createHash("sha256").update(JSON.stringify("team")).digest("hex") + ".json");
+  const original = JSON.stringify({ schema: 1, ...data, revision }) + "\n";
+  await writeFile(path, original);
+  return { path, original };
 }
 
 test("three-way truth table is deterministic and never proposes deleting untracked local items", () => {
@@ -246,9 +272,7 @@ test("application clears fields and dependencies through the public SDK without 
   const id = await seed(client);
   const parent = await seed(client, "bd-parent");
   await client.update(id, { tags: '["a,b","Mixed"]', assignee: "worker", sprint: "s", release: "r", deadline: "2027-01-01", parent, dep: [`id=${parent},kind=blocked_by`] });
-  const initial = await readLiveBeadsSnapshot(pmRoot);
-  await acknowledgeBeadsSnapshot(pmRoot, "team", initial, "reconcile-test");
-  const incoming = initial.map(({ id, fields }) => ({ id, fields: { ...fields } }));
+  const incoming = await cloneAcknowledgedRows(pmRoot);
   const fields = incoming.find(r => r.id === "bd-one")!.fields;
   fields.tags = "[]"; fields.dependencies = "[]";
   fields.assignee = ""; fields.parent = ""; fields.deadline = ""; fields.sprint = ""; fields.release = "";
@@ -336,10 +360,7 @@ test("a late core validation failure compensates earlier changes and does not ac
 });
 
 test("writer-lock revalidation refuses item drift after preview but before applying", async t => {
-  const { pmRoot, client } = await fixture(t);
-  const id = await seed(client);
-  await acknowledgeBeadsSnapshot(pmRoot, "team", [row()], "reconcile-test");
-  const plan = await planBeadsReconciliation(pmRoot, "team", [row("bd-one", "External")]);
+  const { pmRoot, client, id, plan } = await previewUpdatedTask(t);
   await assert.rejects(applyBeadsReconciliation(pmRoot, plan, "reconcile-test", { async onTransition({ transition }) {
     if (transition === "prepared") await client.update(id, { title: "Late local" });
   } }), refusal("stale_tracker"));
@@ -357,10 +378,7 @@ test("CLI rejects invalid plan bytes and source mismatches with a typed remedy",
 
 
 test("interrupted core transactions resume exact owned writes without replaying later local changes", async t => {
-  const { pmRoot, client } = await fixture(t);
-  const id = await seed(client);
-  await acknowledgeBeadsSnapshot(pmRoot, "team", [row()], "reconcile-test");
-  const plan = await planBeadsReconciliation(pmRoot, "team", [row("bd-one", "External"), row("bd-new", "New")]);
+  const { pmRoot, client, id, plan } = await previewUpdatedTask(t, row("bd-new", "New"));
   await assert.rejects(applyBeadsReconciliation(pmRoot, plan, "reconcile-test", { onTransition({ transition, stepId }) {
     if (transition === "step_applied" && stepId === "item-1") throw new WorkspaceTransactionInterruptedError("test interruption");
   } }), WorkspaceTransactionInterruptedError);
@@ -420,10 +438,7 @@ test("core history revisions are mandatory and native pm ids work without marker
 });
 
 test("apply reclassifies tampered plans even when their caller recomputes the digest", async t => {
-  const { pmRoot, client } = await fixture(t);
-  await seed(client);
-  await acknowledgeBeadsSnapshot(pmRoot, "team", [row()], "reconcile-test");
-  const plan = await planBeadsReconciliation(pmRoot, "team", [row("bd-one", "External")]);
+  const { pmRoot, plan } = await previewUpdatedTask(t);
   plan.changes = [];
   await assert.rejects(applyBeadsReconciliation(pmRoot, rehash(plan), "reconcile-test"), refusal("invalid_plan"));
   const missing = reconcileBeadsSnapshots(base(row()), [row()], local(row()));
@@ -444,10 +459,7 @@ test("external closure and an unresolved relationship use native SDK validation"
 });
 
 test("source changes during writer-lock acquisition refuse without overwriting acknowledgement", async t => {
-  const { pmRoot, client } = await fixture(t);
-  await seed(client);
-  await acknowledgeBeadsSnapshot(pmRoot, "team", [row()], "reconcile-test");
-  const plan = await planBeadsReconciliation(pmRoot, "team", [row("bd-one", "External")]);
+  const { pmRoot, plan } = await previewUpdatedTask(t);
   let newer = "";
   await assert.rejects(applyBeadsReconciliation(pmRoot, plan, "reconcile-test", { async onTransition({ transition }) {
     if (transition === "prepared") newer = await advanceBase(pmRoot);
@@ -479,27 +491,29 @@ test("per-item drift and compensation both preserve later writers", async t => {
   assert.equal((await client.get(first)).item.title, "Concurrent local");
 });
 
+/** Require the typed refusal emitted after a transition hook disrupts an apply. */
+async function assertPreviewRefused(
+  pmRoot: string, plan: Awaited<ReturnType<typeof planBeadsReconciliation>>,
+  onTransition: NonNullable<BeadsApplyOptions["onTransition"]>, code: Parameters<typeof refusal>[0],
+): Promise<void> {
+  await assert.rejects(applyBeadsReconciliation(pmRoot, plan, "reconcile-test", { onTransition }), refusal(code));
+}
+
 test("source drift immediately before acknowledgement compensates item changes", async t => {
-  const { pmRoot, client } = await fixture(t);
-  const id = await seed(client);
-  await acknowledgeBeadsSnapshot(pmRoot, "team", [row()], "reconcile-test");
-  const plan = await planBeadsReconciliation(pmRoot, "team", [row("bd-one", "External")]);
-  await assert.rejects(applyBeadsReconciliation(pmRoot, plan, "reconcile-test", { async onTransition({ transition, stepId }) {
+  const { pmRoot, client, id, plan } = await previewUpdatedTask(t);
+  await assertPreviewRefused(pmRoot, plan, async ({ transition, stepId }) => {
     if (transition === "step_recorded" && stepId === "item-0") await advanceBase(pmRoot);
-  } }), refusal("stale_base"));
+  }, "stale_base");
   assert.equal((await client.get(id)).item.title, "Initial");
 });
 
 test("missing compensation provenance never causes a blind restore", async t => {
-  const { pmRoot, client } = await fixture(t);
-  const id = await seed(client);
-  await acknowledgeBeadsSnapshot(pmRoot, "team", [row()], "reconcile-test");
-  const plan = await planBeadsReconciliation(pmRoot, "team", [row("bd-one", "External")]);
-  await assert.rejects(applyBeadsReconciliation(pmRoot, plan, "reconcile-test", { async onTransition({ transition, stepId }) {
+  const { pmRoot, client, id, plan } = await previewUpdatedTask(t);
+  await assertPreviewRefused(pmRoot, plan, async ({ transition, stepId }) => {
     if (transition === "step_applied" && stepId === "item-0") throw new Error("injected failure");
     // Simulate lost history in this disposable tracker, after core inspection.
     if (transition === "step_compensating" && stepId === "item-0") await rm(getHistoryPath(pmRoot, id));
-  } }), refusal("recovery_required"));
+  }, "recovery_required");
   assert.equal((await client.get(id)).item.title, "External");
 });
 
@@ -509,9 +523,7 @@ test("compensation uses exact core versions when multiple mutations share a time
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-01T00:00:00Z") });
   const id = await seed(client, "bd-a");
   await seed(client, "bd-z");
-  const initial = await readLiveBeadsSnapshot(pmRoot);
-  await acknowledgeBeadsSnapshot(pmRoot, "team", initial, "reconcile-test");
-  const incoming = initial.map(({ id, fields }) => ({ id, fields: { ...fields } }));
+  const incoming = await cloneAcknowledgedRows(pmRoot);
   incoming[0].fields.title = "External"; incoming[1].fields.type = "invalid-schema-type";
   await assert.rejects(applyBeadsReconciliation(pmRoot, await planBeadsReconciliation(pmRoot, "team", incoming), "reconcile-test"));
   assert.equal((await client.get(id)).item.title, "Initial");
@@ -699,11 +711,7 @@ test("legacy source bindings migrate explicitly without resetting the base or lo
   const initial = await acknowledgeBeadsSnapshot(pmRoot, "team", raw, "reconcile-test");
   const records = structuredClone(initial.records);
   records[0].fields.type = "bug"; records[0].fields.deadline = "2026-10-01T00:00:00Z";
-  const data = { source: "team", previous: initial.previous, records };
-  const revision = createHash("sha256").update(JSON.stringify(data)).digest("hex");
-  const path = join(pmRoot, "beads", createHash("sha256").update(JSON.stringify("team")).digest("hex") + ".json");
-  const original = JSON.stringify({ schema: 1, ...data, revision }) + "\n";
-  await writeFile(path, original);
+  const { path, original } = await writeLegacyAcknowledgement(pmRoot, initial.previous, records);
   const copy = (await client.create({ title: "Baseline", type: "story", description: encodeBeadId("", "bd-legacy") })).item.id;
   await client.update(id, { title: "Local edit" });
   await assert.rejects(planBeadsReconciliation(pmRoot, "team", raw), refusal("invalid_snapshot"));
@@ -745,10 +753,7 @@ test("legacy source bindings compensation preserves a later source revision", as
     const id = await seed(client);
     const raw = parseBeadsSnapshot('{"id":"bd-one","title":"Initial","issue_type":"task"}');
     const initial = await acknowledgeBeadsSnapshot(pmRoot, "team", raw, "reconcile-test");
-    const data = { source: "team", previous: initial.previous, records: initial.records };
-    const revision = createHash("sha256").update(JSON.stringify(data)).digest("hex");
-    const path = join(pmRoot, "beads", createHash("sha256").update(JSON.stringify("team")).digest("hex") + ".json");
-    await writeFile(path, JSON.stringify({ schema: 1, ...data, revision }) + "\n");
+    const { path } = await writeLegacyAcknowledgement(pmRoot, initial.previous, initial.records);
     let later = "";
     await assert.rejects(acknowledgeBeadsSnapshot(pmRoot, "team", raw, "reconcile-test", { bindings: { "bd-one": id }, async onTransition({ transition }) {
       if (transition === "step_applied") {

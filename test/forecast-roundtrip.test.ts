@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { PmClient, preserveMutationStdinTokenFields, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
 import { forecastBeadsDialect, assertBeadsDialectImportable, type BeadsProducerContract } from "../forecast.ts";
 import { canonicalBeadsRecord, type BeadsItem } from "../index.ts";
-import { harness, runExport, runImport } from "./helpers.ts";
+import { harnessWithPinnedCli, runExport, runImport } from "./helpers.ts";
 
 /** Observe native SDK fields, translating only generated relationship identities between trackers. */
 async function state(client: PmClient): Promise<unknown> {
@@ -19,7 +19,7 @@ async function state(client: PmClient): Promise<unknown> {
 
 test("all 17 claimed exact fields/aliases round-trip against SDK read-back under ambient focus and CRLF", async t=>{
   const dir=await mkdtemp(join(tmpdir(),"beads-dialect-roundtrip-"));t.after(()=>rm(dir,{recursive:true,force:true}));
-  const ext=await harness();t.after(()=>ext.deactivate());const previous=process.env.PATH;process.env.PATH=join(import.meta.dirname,"..","node_modules",".bin")+":"+previous;t.after(()=>{process.env.PATH=previous;});
+  const ext = await harnessWithPinnedCli(t);
   const covered=new Set<string>();
   for(let variant=0;variant<6;variant++) {
     const source=join(dir,`source-${variant}`),target=join(dir,`target-${variant}`),oracleRoot=join(dir,`oracle-${variant}`);
