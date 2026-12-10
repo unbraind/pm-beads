@@ -6,12 +6,17 @@ status: open
 priority: 2
 tags[1]: "gh:unbraind/pm-ops#415"
 created_at: "2026-12-10T11:40:18.147Z"
-updated_at: "2026-12-10T11:42:04.126Z"
+updated_at: "2026-12-10T12:28:09.801Z"
 author: codex-agent
-comments[3]{created_at,author,text}:
+comments[8]{created_at,author,text}:
   "2026-12-10T11:40:25.203Z",codex-agent,"Plan: apply the merged pm-context pilot, pin pm-ops 2026.12.10, and test the re-exports, real checkout, and every version-dated generator hook rewritten as in Daily Release. Keep the npm command, workflow and coverage thresholds unchanged."
   "2026-12-10T11:40:56.014Z",codex-agent,"Revert proof: restoring only the vendored verifier from origin/main made the focused pinned-hook test exit 1. The generator probes succeeded, but these rewritten hooks reported a version input without --date-from-version: changelog changelog:full changelog:check release:notes. The shared launcher passes the same fixture."
   "2026-12-10T11:41:58.760Z",codex-agent,"Local gates passed on Node 26: npm run verify:release-changelog-date, three focused launcher tests including the linked pm test, npm run typecheck, npm run lint, and npm run changelog:check. Only pm-ops changed in the lockfile. Full suites and coverage are left to CI."
+  "2026-12-10T12:27:11.074Z",codex-agent,"Review follow-up: exercise both checked-in and release-prepared manifest states, preserving every already-pinned date. Verify the default workflow's date rewrite in memory and account for every selected hook in the shared audit."
+  "2026-12-10T12:27:57.705Z",codex-agent,"Revert proof: restoring only the version-derived-only selection made the focused release-prepared manifest row exit 1 because the selection drops the workflow-pinned hooks and the selected-name comparison fails. Restoring selection of both policies passes both fixture rows and accounts for every hook in the shared audit."
+  "2026-12-10T12:27:59.531Z",codex-agent,The old vendored launcher treated the Node stdin sentinel as a non-entry point. The shared path resolver throws for that sentinel. Exclude only stdin and retain the shared file guard. Reverting that exclusion made the focused stdin row exit 1 with ENOENT from realpath.
+  "2026-12-10T12:28:02.054Z",codex-agent,The same-day suffix probe belongs in the shared export and is tracked in unbraind/pm-ops#425. The consumer does not re-vendor it.
+  "2026-12-10T12:28:04.769Z",codex-agent,"Focused launcher tests, linked PM tests, release-changelog date verification, typecheck, and lint passed. Both manifest states were tested without editing the project's package.json. No dependency or workflow changes."
 files[4]{path,scope}:
   package-lock.json,project
   package.json,project

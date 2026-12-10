@@ -5,6 +5,7 @@ import { isMainInvocation } from "./main-invocation.ts";
 
 export * from "pm-ops/release-changelog-date";
 
-if (isMainInvocation(process.argv, import.meta.url)) {
+// Node uses "-" for a stdin module, not a path to the process entry file.
+if (process.argv[1] !== "-" && isMainInvocation(process.argv, import.meta.url)) {
   main(resolve(import.meta.dirname, ".."), new Date().toISOString().slice(0, 10));
 }
