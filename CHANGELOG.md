@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Other
+
+- Use pm-ops' shared changelog date verifier export ([pm-beads-shared-changelog-date](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/chores/pm-beads-shared-changelog-date.toon))
+
+### Dependencies
+
+- Bump the pm-toolchain group across 1 directory with 3 updates ([#274](https://github.com/unbraind/pm-beads/pull/274))
+
 ## 2026.12.9 - 2026-12-09
 
 No changes.
