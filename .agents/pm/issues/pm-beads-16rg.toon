@@ -2,11 +2,13 @@ id: pm-beads-16rg
 title: Adopt the canonical fleet ESLint and duplication gates
 description: ""
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-beads#270"
 created_at: "2026-12-09T07:22:38.957Z"
-updated_at: "2026-12-09T08:08:04.756Z"
+updated_at: "2026-12-10T16:55:41.017Z"
+closed_at: "2026-12-09T08:24:14Z"
+completed_at: "2026-12-09T08:24:14Z"
 author: codex-sol
 comments[7]{created_at,author,text}:
   "2026-12-09T07:22:46.092Z",codex-sol,"Use the canonical launchers on the existing pm-ops pin. Measure the baseline before refactors, extract shared code without changing behavior, and verify both gates through the existing release chain."
@@ -157,6 +159,14 @@ tests[10]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope,note}:
   CHANGELOG.md,project,Generated release history
   README.md,project,Release Automation documents both canonical gates
+github_close_reason: "Closed on GitHub as completed on 2026-12-09T08:24:14Z; closing PR https://github.com/unbraind/pm-beads/pull/271 (\"Adopt canonical ESLint and duplication gates\")"
+github_closed_at: "2026-12-09T08:24:14Z"
+github_created_at: "2026-12-09T05:53:28Z"
+github_link_only: false
 github_number: 270
+github_release: v2026.12.09
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-09T08:24:14Z"
 github_url: "https://github.com/unbraind/pm-beads/issues/270"
 body: ""
