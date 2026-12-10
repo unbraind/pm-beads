@@ -1,246 +1,119 @@
-/**
- * Executes the changelog-date verifier's rules against fixtures.
- *
- * The verifier's own repository satisfies its rules, so running it here would
- * only prove that today's tree is fine. What these cases prove is that each
- * rule still FAILS on the defect it exists to catch -- including the two shapes
- * that defeated the previous line-oriented implementation.
- */
+/** Verify this repository's launcher without duplicating the pm-ops suite. */
 import assert from "node:assert/strict";
-import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { devNull } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import {
-  DATE_FLAG,
-  VERSION_INPUTS,
-  auditHeadings,
-  auditInvocations,
-  bashArrays,
-  expandArrays,
-  invocationsIn,
-  joinContinuations,
-  generateHeading,
-  isMainInvocation,
-  runIfMain,
-  report,
-  resolveGenerator,
-  verify,
-} from "../scripts/verify-release-changelog-date.ts";
+import test, { type TestContext } from "node:test";
+import { invocationsIn, main as sharedMain, verify as sharedVerify } from "pm-ops/release-changelog-date";
+import { main, verify } from "../scripts/verify-release-changelog-date.ts";
+import { scratchTracker } from "./support/tracker.ts";
 
-const FLAGGED = `pm-changelog --pm-root .agents/pm --release-version-from-package ${DATE_FLAG}`;
+const root = resolve(import.meta.dirname, "..");
+const today = new Date().toISOString().slice(0, 10);
 
-test("every version-input spelling is recognised, because pm-changelog accepts all three", () => {
-  for (const input of VERSION_INPUTS) {
-    const found = invocationsIn({ file: "package.json", text: `pm-changelog ${input} v2026.1.2` });
-    assert.equal(found.length, 1, `${input} must be recognised as a version input`);
-  }
+test("the launcher re-exports the shared verify and main", () => {
+  assert.equal(verify, sharedVerify);
+  assert.equal(main, sharedMain);
 });
 
-test("an invocation naming the pending tag is caught, not skipped", () => {
-  // The regression Greptile found: the scan matched only the package-derived
-  // spelling, so a workflow passing --version "$RELEASE_TAG" was invisible and
-  // its missing flag went unreported.
-  const result = auditInvocations([{
-    file: ".github/workflows/release.yml",
-    text: 'pm-changelog --pm-root .agents/pm --all-release-tags --version "$RELEASE_TAG" --mode replace',
-  }]);
-  assert.equal(result.failures.length, 1);
-  assert.match(result.failures[0], /carries a version input but not --date-from-version/);
+test("the launcher passes on this checkout as-is", () => {
+  const { failures } = verify(root, today);
+  assert.deepEqual(failures, [], failures.join("\n"));
+  const output = execFileSync(process.execPath, ["scripts/verify-release-changelog-date.ts"], { cwd: root, encoding: "utf8" });
+  assert.match(output, /^ok - the flag changes the heading:/m);
 });
 
-test("a shared bash options array is expanded into each invocation that uses it", () => {
-  // Declared once so the invocations cannot drift, with the effect that the
-  // invocation line itself carries almost no flags.
-  const text = [
-    'common=(',
-    '  --pm-root .agents/pm',
-    `  --version "$RELEASE_TAG"`,
-    `  ${DATE_FLAG}`,
-    ')',
-    './node_modules/.bin/pm-changelog "${common[@]}" --mode replace',
-  ].join("\n");
-  assert.deepEqual(auditInvocations([{ file: ".github/workflows/release.yml", text }]).failures, []);
-
-  const withoutFlag = text.replace(`  ${DATE_FLAG}\n`, "");
-  assert.equal(auditInvocations([{ file: ".github/workflows/release.yml", text: withoutFlag }]).failures.length, 1);
+test("the launcher can be imported from Node stdin without running", () => {
+  const imported = execFileSync(process.execPath, ["--input-type=module", "-"], {
+    cwd: root, encoding: "utf8", input: 'import { verify } from "./scripts/verify-release-changelog-date.ts"; if (typeof verify !== "function") process.exit(1);',
+  });
+  assert.equal(imported, "", "importing from stdin must not run the launcher");
 });
 
-test("an unknown array reference is left in place rather than erased", () => {
-  // Erasing it would turn "this scan does not understand the command" into
-  // "this command carries no flags", which reads as a pass.
-  assert.equal(expandArrays('cmd "${missing[@]}"', new Map()), 'cmd "${missing[@]}"');
-  assert.equal(expandArrays('cmd "${known[@]}"', new Map([["known", "--a --b"]])), "cmd --a --b");
+const fixtureDay = "2026-01-03";
+const dateFromVersion = /(?<!\S)--date-from-version(?!\S)/gu;
+const pinnedDay = /(?<!\S)--date-fallback(?:[ \t]+|=)\d{4}-\d{2}-\d{2}(?!\S)/u;
+
+/** Select generator hooks and pin only those still deriving their date from the version. */
+function pinChangelogHooks(scripts: Readonly<Record<string, string>>, day: string): Record<string, string> {
+  const pinned = Object.fromEntries(Object.entries(scripts)
+    .filter(([, script]) => script.split(/[|;&]/).some((segment) =>
+      /(?<![\w-])pm-changelog\s/u.test(segment) &&
+      (segment.search(dateFromVersion) !== -1 || pinnedDay.test(segment))))
+    .map(([name, script]) => {
+      const rewritten = script.replace(dateFromVersion, "--date-fallback " + day);
+      assert.match(rewritten, pinnedDay, name + " must pin an ISO day");
+      assert.equal(rewritten.search(dateFromVersion), -1, name + " must not retain a version-derived date");
+      return [name, rewritten];
+    }));
+  assert.ok(Object.keys(pinned).length > 0, "at least one changelog hook must be selected");
+  return pinned;
+}
+
+test("the launcher accepts pinned changelog hooks from the release-prepared manifest", async (t) => {
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
+  // Daily Release selects these default hooks, then replaces each date policy
+  // with a literal fallback day. In this repository the operands are in the
+  // hook text itself, so the same replacement can be replayed in memory.
+  // https://github.com/unbraind/pm-ops/blob/v2026.12.10/.github/workflows/daily-release.yml#L61-L75
+  // https://github.com/unbraind/pm-ops/blob/v2026.12.10/.github/workflows/daily-release.yml#L781-L795
+  // https://github.com/unbraind/pm-ops/blob/v2026.12.10/scripts/prepare-release-changelog.ts#L17-L32
+  // https://github.com/unbraind/pm-ops/blob/v2026.12.10/release-changelog-options.ts#L1990-L1992
+  const releaseHooks = new Set(["changelog:full", "changelog:check", "release:notes"]);
+  const releasePin = "--date-fallback 2026-01-04";
+  const dateOption = /(?<!\S)--date-(?:from-version|fallback(?:[ \t]+|=)\d{4}-\d{2}-\d{2})(?!\S)/gu;
+  const prepared = Object.fromEntries(Object.entries(scripts).map(([name, script]) =>
+    [name, releaseHooks.has(name) ? script.replace(dateOption, releasePin) : script]));
+  const releasePinned = Object.fromEntries(Object.entries(prepared).filter(([name, script]) =>
+    releaseHooks.has(name) && script.includes(releasePin)));
+  assert.ok(Object.keys(releasePinned).length > 0, "the release preparation replay must pin at least one hook");
+
+  const checkedIn = pinChangelogHooks(scripts, fixtureDay);
+  const pinned = pinChangelogHooks(prepared, fixtureDay);
+  assert.deepEqual(pinned, { ...checkedIn, ...releasePinned },
+    "release preparation must not drop any dated hook or change its pinned day");
+  await assertPinnedFixture(t, pinned);
 });
 
-test("bashArrays collapses whitespace so a multi-line declaration is one flag string", () => {
-  assert.equal(bashArrays("common=(\n  --a\n  --b\n)").get("common"), "--a --b");
+test("the launcher accepts pinned changelog hooks from the checked-in manifest", async (t) => {
+  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
+  await assertPinnedFixture(t, pinChangelogHooks(scripts, fixtureDay));
 });
 
-test("a backslash continuation is one logical command, not fragments", () => {
-  const text = `pm-changelog \\\n  --release-version-from-package \\\n  ${DATE_FLAG}`;
-  assert.equal(joinContinuations(text).split("\n").length, 1);
-  assert.deepEqual(auditInvocations([{ file: "package.json", text }]).failures, []);
-});
-
-test("one line holding two invocations is judged per invocation", () => {
-  const unflagged = "pm-changelog --pm-root . --release-version-from-package";
-  const result = auditInvocations([{ file: "package.json", text: `${FLAGGED} && ${unflagged}` }]);
-  assert.equal(result.failures.length, 1, "the unflagged half must be reported even though the line carries the flag");
-});
-
-test("a mention of the flag on a non-invoking line cannot cover for an unflagged invocation", () => {
-  const result = auditInvocations([{
-    file: "package.json",
-    text: `pm-changelog --release-version-from-package\necho "the date comes from ${DATE_FLAG}"`,
-  }]);
-  assert.equal(result.failures.length, 1);
-});
-
-test("a mention inside a comment is not an invocation", () => {
-  const result = auditInvocations([
-    { file: ".github/workflows/release.yml", text: "  # pm-changelog --release-version-from-package explains the flag" },
-    { file: "package.json", text: FLAGGED },
-  ]);
-  assert.deepEqual(result.failures, []);
-  assert.equal(result.notes.length, 1, "the comment-only file must not be reported as verified");
-});
-
-test("finding no invocation anywhere is a failure, not a silent pass", () => {
-  const result = auditInvocations([{ file: "package.json", text: "{}" }]);
-  assert.equal(result.failures.length, 1);
-  assert.match(result.failures[0], /looking in the wrong place/);
-});
-
-test("the generator is resolved from node_modules, then dist, then the registry", () => {
-  const root = mkdtempSync(join(tmpdir(), "verify-generator-"));
+/** Verify every selected hook in a Git-isolated tracker with one delivered item. */
+async function assertPinnedFixture(t: TestContext, pinned: Record<string, string>): Promise<void> {
+  const manifest = JSON.stringify({ version: "2026.1.2", scripts: pinned }, null, 2);
+  // verify spawns git itself, so cleaning only the fixture setup is not enough.
+  const inherited = Object.entries(process.env).filter(([key]) => /^(?:GIT|PM)_/i.test(key));
+  const isolated = {
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_NOSYSTEM: "1",
+    PM_TELEMETRY_DISABLED: "1",
+    PM_SENTRY_DISABLED: "1",
+  };
   try {
-    // Nothing to find: fall back to the registry rather than silently doing
-    // nothing, so the failure names a missing generator.
-    assert.deepEqual(resolveGenerator(root), { bin: "npx", lead: ["pm-changelog"] });
-
-    // pm-changelog's own repository builds the generator it verifies with, so
-    // the built entry point is used when there is no installed dependency.
-    mkdirSync(join(root, "dist"), { recursive: true });
-    writeFileSync(join(root, "dist/cli.js"), "");
-    assert.deepEqual(resolveGenerator(root), { bin: process.execPath, lead: [join(root, "dist/cli.js")] });
-
-    // An installed dependency wins: it is the version the package actually runs.
-    mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
-    writeFileSync(join(root, "node_modules/.bin/pm-changelog"), "");
-    assert.deepEqual(resolveGenerator(root), { bin: join(root, "node_modules/.bin/pm-changelog"), lead: [] });
+    for (const [key] of inherited) delete process.env[key];
+    Object.assign(process.env, isolated);
+    const { dir: fixture, client } = await scratchTracker(t, "pm-beads-pinned-changelog-", { author: "fixture", subdir: ".agents/pm", name: "Pinned changelog" });
+    writeFileSync(join(fixture, "package.json"), manifest);
+    symlinkSync(join(root, "node_modules"), join(fixture, "node_modules"), "junction");
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: fixture });
+    // The verifier's own generator probe requires a nonempty pending release.
+    await client.create({
+      type: "Chore", title: "Delivered fixture change", status: "closed",
+      closeReason: "Fixture change delivered", author: "fixture",
+    });
+    execFileSync("git", ["add", "package.json"], { cwd: fixture });
+    const { failures, notes } = verify(fixture, today);
+    assert.deepEqual(failures, [], failures.join("\n"));
+    // The shared parse exposes names, while verify reports the count.
+    const invocations = invocationsIn({ file: "package.json", text: manifest });
+    assert.deepEqual(new Set(invocations.map(({ script }) => script)), new Set(Object.keys(pinned)));
+    const expectedAudit = `ok - package.json: ${invocations.length} generator invocation(s),`;
+    assert.ok(notes.some((note) => note.startsWith(expectedAudit)), notes.join("\n"));
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    for (const key of Object.keys(isolated)) delete process.env[key];
+    Object.assign(process.env, Object.fromEntries(inherited));
   }
-});
-
-test("a shell segment that runs something else is not judged as a generator invocation", () => {
-  // The release workflow pipes the generator's output through awk and sed; only
-  // the segment that runs the generator carries the contract this gate audits.
-  const text = `pm-changelog --release-version-from-package ${DATE_FLAG} --stdout | awk '/^## /' | sed -n '1p'`;
-  assert.deepEqual(auditInvocations([{ file: ".github/workflows/release.yml", text }]).failures, []);
-  assert.equal(auditInvocations([{ file: ".github/workflows/release.yml", text }]).notes.length, 1);
-});
-
-test("the behavioural half passes only when the flag changes the heading", () => {
-  const good = auditHeadings("2026.1.2", "2026-08-27", (flagged) =>
-    ({ ok: true, text: flagged ? "## 2026.1.2 - 2026-01-02" : "## 2026.1.2 - 2026-08-27" }));
-  assert.deepEqual(good.failures, []);
-  assert.equal(good.notes.length, 2);
-});
-
-test("a control that fails is a failure, not a note", () => {
-  // Previously `|| true` swallowed this and the script exited 0 having never
-  // made the comparison that gives it meaning.
-  const result = auditHeadings("2026.1.2", "2026-08-27", (flagged) =>
-    flagged ? { ok: true, text: "## 2026.1.2 - 2026-01-02" } : { ok: false, text: "the run failed: exit 2" });
-  assert.equal(result.failures.length, 1);
-  assert.match(result.failures[0], /so the comparison proves nothing/);
-});
-
-test("a control identical to the flagged run fails, because then it discriminates nothing", () => {
-  const result = auditHeadings("2026.1.2", "2026-08-27", () => ({ ok: true, text: "## 2026.1.2 - 2026-01-02" }));
-  assert.equal(result.failures.length, 1);
-  assert.match(result.failures[0], /identical to the flagged run/);
-});
-
-test("an unflagged bare version heading is a valid control because it differs from the flagged heading", () => {
-  const result = auditHeadings("2026.1.2", "2026-08-27", (flagged) =>
-    ({ ok: true, text: flagged ? "## 2026.1.2 - 2026-01-02" : "## 2026.1.2" }));
-  assert.deepEqual(result.failures, []);
-});
-
-test("a flagged run that fails, or that derives the wrong date, both fail", () => {
-  const failed = auditHeadings("2026.1.2", "2026-08-27", (flagged) =>
-    flagged ? { ok: false, text: "the run failed: exit 1" } : { ok: true, text: "## 2026.1.2 - 2026-08-27" });
-  assert.equal(failed.failures.length, 1);
-
-  const wrong = auditHeadings("2026.1.2", "2026-08-27", (flagged) =>
-    ({ ok: true, text: flagged ? "## 2026.1.2 - 2020-01-02" : "## 2026.1.2 - 2026-08-27" }));
-  assert.equal(wrong.failures.length, 1);
-  assert.match(wrong.failures[0], /expected '## 2026\.1\.2 - 2026-01-02'/);
-});
-
-test("verify runs both halves against this checkout and reports through the process streams", () => {
-  const result = verify(resolve(import.meta.dirname, ".."), new Date().toISOString().slice(0, 10));
-  assert.deepEqual(result.failures, [], result.failures.join("\n"));
-  const previous = process.exitCode;
-  report(result);
-  assert.equal(process.exitCode, 0);
-  report({ failures: ["a failure"], notes: [] });
-  assert.equal(process.exitCode, 1);
-  process.exitCode = previous;
-});
-
-test("a generator that cannot run is reported as a failed run, not as a missing heading", () => {
-  const failed = generateHeading(process.execPath, ["-e", "process.exit(2)"], import.meta.dirname);
-  assert.equal(failed.ok, false);
-  assert.match(failed.text, /^the run failed: /);
-
-  const silent = generateHeading(process.execPath, ["-e", "console.log('no heading here')"], import.meta.dirname);
-  assert.equal(silent.ok, false);
-  assert.match(silent.text, /produced no '## ' heading/);
-
-  const good = generateHeading(process.execPath, ["-e", "console.log('## 1.2.3 - 2026-01-02')"], import.meta.dirname);
-  assert.deepEqual(good, { ok: true, text: "## 1.2.3 - 2026-01-02" });
-});
-
-test("the main-invocation guard answers both ways", () => {
-  const self = fileURLToPath(import.meta.resolve("../scripts/verify-release-changelog-date.ts"));
-  const url = import.meta.resolve("../scripts/verify-release-changelog-date.ts");
-  assert.equal(isMainInvocation(["node", self], url), true);
-  assert.equal(isMainInvocation(["node", fileURLToPath(import.meta.url)], url), false);
-  assert.equal(isMainInvocation(["node"], url), false);
-});
-
-test("runIfMain runs only when argv names this module, and refuses otherwise", () => {
-  const url = import.meta.resolve("../scripts/verify-release-changelog-date.ts");
-  assert.equal(runIfMain(["node", fileURLToPath(import.meta.url)], url, ".", "2026-01-01"), false,
-    "a process entered through some other script must not run the verifier");
-});
-
-test("main verifies this checkout and reports through the process streams", () => {
-  const savedExit = process.exitCode;
-  const out = process.stdout.write;
-  const err = process.stderr.write;
-  const written: string[] = [];
-  process.stdout.write = ((chunk: string) => { written.push(chunk); return true; }) as typeof process.stdout.write;
-  process.stderr.write = ((chunk: string) => { written.push(chunk); return true; }) as typeof process.stderr.write;
-  let ran = false;
-  try {
-    ran = runIfMain(
-      ["node", fileURLToPath(import.meta.resolve("../scripts/verify-release-changelog-date.ts"))],
-      import.meta.resolve("../scripts/verify-release-changelog-date.ts"),
-      resolve(import.meta.dirname, ".."),
-      new Date().toISOString().slice(0, 10),
-    );
-  } finally {
-    process.stdout.write = out;
-    process.stderr.write = err;
-  }
-  assert.equal(ran, true, "argv naming this module must run the verifier");
-  assert.equal(process.exitCode, 0, written.join(""));
-  assert.ok(written.some((line) => line.startsWith("ok - ")), "main must report what it checked");
-  process.exitCode = savedExit;
-});
+}
