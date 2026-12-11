@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.11 - 2026-12-11
+
+### Fixed
+
+- Adopt the canonical fleet ESLint and duplication gates ([pm-beads-16rg](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-16rg.toon))
+
 ## 2026.12.10 - 2026-12-10
 
 ### Other
