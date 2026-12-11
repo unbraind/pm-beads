@@ -1,21 +1,25 @@
 id: pm-beads-github-be8d2d927676-276
 title: Daily Release workflow is failing
-description: "GH issue #276: https://github.com/unbraind/pm-beads/issues/276 · author @github-actions[bot] · created 2026-12-10T16:11:33Z · updated 2026-12-10T16:15:03Z"
+description: "GH issue #276: https://github.com/unbraind/pm-beads/issues/276 · author @github-actions[bot] · state reason completed · created 2026-12-10T16:11:33Z · updated 2026-12-11T10:58:48Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[3]: "gh:unbraind/pm-beads#276","github_author:github-actions[bot]",release-failure
 created_at: "2026-12-10T16:11:33Z"
-updated_at: "2026-12-10T16:55:41.171Z"
+updated_at: "2026-12-11T18:14:01.373Z"
+closed_at: "2026-12-11T10:58:48Z"
+completed_at: "2026-12-11T10:58:48Z"
 author: pm-github
-github_close_reason: ""
-github_closed_at: ""
+release: v2026.12.11
+close_reason: "Closed on GitHub as completed on 2026-12-11T10:58:48Z"
+github_close_reason: "Closed on GitHub as completed on 2026-12-11T10:58:48Z"
+github_closed_at: "2026-12-11T10:58:48Z"
 github_created_at: "2026-12-10T16:11:33Z"
 github_link_only: false
 github_number: 276
-github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-10T16:15:03Z"
+github_release: v2026.12.11
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-11T10:58:48Z"
 github_url: "https://github.com/unbraind/pm-beads/issues/276"
-body: "The `release` job of the Daily Release workflow failed.\n\n- Failing job: `release`\n- Run URL: https://github.com/unbraind/pm-beads/actions/runs/48585501613\n- Commit: e0dd19d162b88f26766f1277bf20351f962516d3\n- Date (UTC): 2026-12-10T16:11:30Z\n\n\n---\n\n### GitHub comments (2)\n\n> **@coderabbitai[bot]** (2026-12-10T16:13:23Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-beads#273 - Use pm-ops' shared changelog date verifier instead of the vendored copy [closed]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n> **@github-actions[bot]** (2026-12-10T16:15:03Z)\n>\n> The `release` job of the Daily Release workflow failed.\n> \n> - Failing job: `release`\n> - Run URL: https://github.com/unbraind/pm-beads/actions/runs/48589511283\n> - Commit: e69897204431ae76f4e664edd2ac1e61281b4282\n> - Date (UTC): 2026-12-10T16:15:00Z\n>"
+body: "The `release` job of the Daily Release workflow failed.\n\n- Failing job: `release`\n- Run URL: https://github.com/unbraind/pm-beads/actions/runs/48585501613\n- Commit: e0dd19d162b88f26766f1277bf20351f962516d3\n- Date (UTC): 2026-12-10T16:11:30Z\n\n\n---\n\n### GitHub comments (4)\n\n> **@coderabbitai[bot]** (2026-12-10T16:13:23Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-beads#273 - Use pm-ops' shared changelog date verifier instead of the vendored copy [closed]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n> **@github-actions[bot]** (2026-12-10T16:15:03Z)\n>\n> The `release` job of the Daily Release workflow failed.\n> \n> - Failing job: `release`\n> - Run URL: https://github.com/unbraind/pm-beads/actions/runs/48589511283\n> - Commit: e69897204431ae76f4e664edd2ac1e61281b4282\n> - Date (UTC): 2026-12-10T16:15:00Z\n> \n\n> **@github-actions[bot]** (2026-12-10T17:11:15Z)\n>\n> The `release` job of the Daily Release workflow failed.\n> \n> - Failing job: `release`\n> - Run URL: https://github.com/unbraind/pm-beads/actions/runs/48600925847\n> - Commit: 699944929be0b24dbea9affa73fb79e8b1e1262f\n> - Date (UTC): 2026-12-10T17:11:13Z\n> \n\n> **@unbraind** (2026-12-11T10:58:47Z)\n>\n> Recovered. v2026.12.10 is on npm, and its GitHub release was published 2026-12-10T17:26Z (the failed run hit the transient 'Create GitHub release' HTTP 500; a rerun finished it without republishing). Later Daily Release runs pass, latest https://github.com/unbraind/pm-beads/actions/runs/48683300630. Closing the alert."
