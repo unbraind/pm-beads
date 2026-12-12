@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "unbraind/pm-beads",
-  "baseSha": "379251c2116376f9c6435fc0c6b14367450e8d67",
-  "version": "2026.12.11",
-  "runId": 48781692013,
+  "baseSha": "742fda1ac9912de58daec96136f6388810478ad7",
+  "version": "2026.12.12",
+  "runId": 48939842850,
   "runAttempt": 1,
   "configDigest": "a07e2deabf5bb731b11c2ec72a8c6cddf5521bc19863eaf74b357e59d3eead9a"
 }
