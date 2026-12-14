@@ -2654,7 +2654,7 @@ const defineItemField = <TField extends SchemaFieldDefinition>(field: TField): T
 
 export default defineExtension({
   name: "pm-beads",
-  version: "2026.12.13",
+  version: "2026.12.14",
 
   activate(api: ExtensionApi) {
     registerIdentityMigrationCommand(api);

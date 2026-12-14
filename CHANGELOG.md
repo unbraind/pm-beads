@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026.12.14 - 2026-12-14
+
+### Fixed
+
+- Duplicate \#194 import identity across two closed tracker records blocks gated sync ([pm-beads-github-be8d2d927676-220](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-github-be8d2d927676-220.toon))
+- Forecast contract reader can block before rejecting nonregular inputs ([pm-beads-github-be8d2d927676-192](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-github-be8d2d927676-192.toon))
+
+### Closed
+
+- Closed: Daily Release workflow is failing ([pm-beads-github-be8d2d927676-276](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-github-be8d2d927676-276.toon))
+- Closed: Daily gated issue sync is failing ([pm-beads-github-be8d2d927676-266](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-github-be8d2d927676-266.toon))
+- Closed: Gated issue sync \#233 rewrites two already-published changelog sections ([pm-beads-github-be8d2d927676-258](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-github-be8d2d927676-258.toon))
+- Closed: Daily Release workflow is failing ([pm-beads-github-be8d2d927676-204](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-github-be8d2d927676-204.toon))
+
+### Dependencies
+
+- Bump the pm-toolchain group across 1 directory with 3 updates ([#284](https://github.com/unbraind/pm-beads/pull/284))
+- Bump @types/node ([#285](https://github.com/unbraind/pm-beads/pull/285))
+
 ## 2026.12.13 - 2026-12-13
 
 ### Dependencies
