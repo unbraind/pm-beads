@@ -1,0 +1,23 @@
+id: pm-beads-4o6f
+title: Restore the published 2026.11.29 changelog section
+description: Batch 1 of pm-changelog issue 522. Recover the exact original tag section and preserve every existing repository reference and the other published sections.
+type: Chore
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-changelog#522"
+created_at: "2026-12-15T11:10:53.933Z"
+updated_at: "2026-12-15T11:26:00.649Z"
+author: codex-agent
+acceptance_criteria: "Original tag bytes match, zero entries are displaced, regeneration is byte-stable, and the changelog check passes."
+comments[2]{created_at,author,text}:
+  "2026-12-15T11:11:39.022Z",codex-agent,"Compared current main with 93 first-parent calendar tags. Only 2026.11.29 has a shifted heading and its original-tag diff changes the heading date alone. No active toolchain bump exists, so pin only pm-changelog 2026.12.15 and use an empty reviewed relocation map."
+  "2026-12-15T11:25:22.785Z",codex-agent,"The original-tag diff for 2026.11.29 is empty (SHA-256 b678fd4bf5e7a6177d69b1ba7c02a63cb71cb29e105fca0abaf77f3a1ff459f8). All 92 other release sections and 176 URL occurrences match main. npm and Bun previews agree and pinned PM JSON and decoded TOON give the same one-row zero-displacement receipt. Isolated changelog revert: the single tag assertion failed on November 30. The fixed Node test and pinned PM linked command both passed. Two full generations matched byte for byte. The tracked changelog preserves the main pending notes and the existing pending-only advisory passes changelog:check."
+files[3]{path,scope}:
+  package-lock.json,project
+  package.json,project
+  test/project-published-restoration.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/project-published-restoration.test.ts,project,codex-agent,"2026-12-15T11:12:54.226Z",local_mutation,fix/changelog-relocations-522-1215
+docs[1]{path,scope,note}:
+  CHANGELOG.md,project,Restored 2026.11.29 original tag bytes
+body: ""
