@@ -65,7 +65,7 @@ No changes.
 - Bump the pm-toolchain group with 2 updates ([#262](https://github.com/unbraind/pm-beads/pull/262))
 - Bump the pm-toolchain group with 4 updates ([#260](https://github.com/unbraind/pm-beads/pull/260))
 
-## 2026.11.29 - 2026-11-30
+## 2026.11.29 - 2026-11-29
 
 ### Dependencies
 
