@@ -1,0 +1,24 @@
+id: pm-beads-github-be8d2d927676-290
+title: Daily Release workflow is failing
+description: "GH issue #290: https://github.com/unbraind/pm-beads/issues/290 · author @github-actions[bot] · state reason completed · created 2026-12-15T12:23:02Z · updated 2026-12-15T14:17:31Z"
+type: Issue
+status: closed
+priority: 2
+tags[3]: "gh:unbraind/pm-beads#290","github_author:github-actions[bot]",release-failure
+created_at: "2026-12-15T12:23:02Z"
+updated_at: "2026-12-15T21:44:11.733Z"
+closed_at: "2026-12-15T14:17:31Z"
+completed_at: "2026-12-15T14:17:31Z"
+author: pm-github
+close_reason: "Closed on GitHub as completed on 2026-12-15T14:17:31Z"
+github_close_reason: "Closed on GitHub as completed on 2026-12-15T14:17:31Z"
+github_closed_at: "2026-12-15T14:17:31Z"
+github_created_at: "2026-12-15T12:23:02Z"
+github_link_only: false
+github_number: 290
+github_release: ""
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-15T14:17:31Z"
+github_url: "https://github.com/unbraind/pm-beads/issues/290"
+body: "The `release` job of the Daily Release workflow failed.\n\n- Failing job: `release`\n- Run URL: https://github.com/unbraind/pm-beads/actions/runs/49538879020\n- Commit: e216560ec2bf1c0db58791901d9b5af6028e7070\n- Date (UTC): 2026-12-15T12:22:58Z\n\n\n---\n\n### GitHub comments (2)\n\n> **@coderabbitai[bot]** (2026-12-15T12:23:32Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-beads#273 - Use pm-ops' shared changelog date verifier instead of the vendored copy [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n> **@unbraind** (2026-12-15T14:17:30Z)\n>\n> Recovered. The failing run came from release candidate #286, which auto-merged at 12:16Z on 2026-12-15 with a 2026-12-14 heading that could no longer publish. It was retired (run 49542153167) and prepared again as #291 (v2026.12.14 under a 2026-12-15 heading). That candidate merged and was published by run [49548612953](https://github.com/unbraind/pm-beads/actions/runs/49548612953). npm now serves pm-beads 2026.12.14."
