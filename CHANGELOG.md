@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.19 - 2026-12-19
+
+### Closed
+
+- Closed: Daily Release workflow is failing ([pm-beads-github-be8d2d927676-294](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-github-be8d2d927676-294.toon))
+
 ## 2026.12.18 - 2026-12-18
 
 ### Dependencies
