@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.20 - 2026-12-20
+
+### Dependencies
+
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#305](https://github.com/unbraind/pm-beads/pull/305))
+- Bump the pm-github-workflows group with 2 updates ([#304](https://github.com/unbraind/pm-beads/pull/304))
+
 ## 2026.12.19 - 2026-12-19
 
 ### Closed
