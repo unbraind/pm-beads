@@ -1,6 +1,6 @@
 {
   "name": "pm-beads",
-  "version": "2026.12.20",
+  "version": "2026.12.21",
   "description": "Beads JSONL import/export and three-way snapshot reconciliation for pm-cli",
   "repository": {
     "type": "git",
