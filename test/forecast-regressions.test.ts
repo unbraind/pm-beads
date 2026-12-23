@@ -73,6 +73,11 @@ async function receiver(t:test.TestContext){
   const ext = await harnessWithPinnedCli(t);
   return{dir,pmRoot,client,ext};
 }
+/** Import rows with upsert and return the receiver's complete SDK state. */
+async function upserted(target:Pick<Awaited<ReturnType<typeof receiver>>,"pmRoot"|"client"|"ext">,file:string,rows:unknown[]){
+  await writeFile(file,jsonl(rows));await runImport(target.ext,{pmRoot:target.pmRoot,args:[file],options:{upsert:true}});
+  return (await target.client.listAllComplete()).items;
+}
 
 test("native and legacy import refuse missing, cyclic and filtered parents before item writes in every preview mode",async t=>{
   const {dir,pmRoot,client,ext}=await receiver(t),file=join(dir,"source.jsonl"),contract=join(dir,"contract.json");await writeFile(contract,JSON.stringify(hierarchy));
@@ -112,7 +117,7 @@ test("upsert validates composed receiver ancestry and retains omission semantics
   await writeFile(file,jsonl([{id:"duplicate",title:"First",parent:"a"},{id:"duplicate",title:"Second",parent:"a"}]));const repeated=await runImport(ext,{pmRoot,args:[file],options:{upsert:true}});assert.equal(repeated.imported,1);assert.equal(repeated.updated,1);
   await writeFile(file,jsonl([{title:"Anonymous",parent:a}]));await runImport(ext,{pmRoot,args:[file],options:{"no-preserve-ids":true}});
   assert.equal((await client.listAllComplete()).items.find(item=>item.title==="Anonymous")!.parent,a);
-  await writeFile(file,jsonl([{title:"Anonymous upsert",parent:a}]));await runImport(ext,{pmRoot,args:[file],options:{upsert:true}});assert.equal((await client.listAllComplete()).items.find(item=>item.title==="Anonymous upsert")!.parent,a);
+  assert.equal((await upserted({pmRoot,client,ext},file,[{title:"Anonymous upsert",parent:a}])).find(item=>item.title==="Anonymous upsert")!.parent,a);
 });
 
 test("all label aliases and explicit empty planning values replace SDK state through both import entry points and exports",async t=>{
@@ -219,9 +224,8 @@ test("duplicate target rows compose deferred parent and blocker replacements aga
     assert.deepEqual(actual.dependencies?.map(edge=>edge.id),[b]);
   }
   // A target created by the first duplicate follows the same composition rule.
-  await writeFile(file,jsonl([{id:"new-duplicate",title:"New",parent:"b"},{id:"new-duplicate",title:"New",parent:""}]));
-  await runImport(ext,{pmRoot,args:[file],options:{upsert:true}});
-  assert.equal((await client.listAllComplete()).items.find(item=>item.bead_id==="new-duplicate")!.parent,undefined);
+  const items=await upserted({pmRoot,client,ext},file,[{id:"new-duplicate",title:"New",parent:"b"},{id:"new-duplicate",title:"New",parent:""}]);
+  assert.equal(items.find(item=>item.bead_id==="new-duplicate")!.parent,undefined);
 });
 
 test("reconciliation keeps external relationship identities through colliding native ids, retained links, both schemas and CLI aliases",async t=>{
