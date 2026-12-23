@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.23 - 2026-12-23
+
+### Dependencies
+
+- Bump the pm-toolchain group with 3 updates ([#312](https://github.com/unbraind/pm-beads/pull/312))
+- Bump the codeql-action group across 1 directory with 2 updates ([#248](https://github.com/unbraind/pm-beads/pull/248))
+
 ## 2026.12.22 - 2026-12-22
 
 ### Dependencies
