@@ -95,6 +95,8 @@ jobs:
       # existing README/example, package metadata and public commit contracts.
       - name: Check documentation and tracker changes
         if: steps.changes.outputs.code != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           npm run changelog:check
           npm run verify:release-publish-attestation
@@ -104,10 +106,14 @@ jobs:
 
       - name: Engines floor tests
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 22
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm test
 
       - name: Quick npm release gate
         if: steps.changes.outputs.code == 'true' && matrix.node-version == 26
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm run release:check
 
       # Packed acceptance is a separate manual script here, not part of release:check.

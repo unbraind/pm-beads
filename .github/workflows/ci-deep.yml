@@ -58,9 +58,13 @@ jobs:
         run: ./node_modules/.bin/pm health --strict-exit --require-merge-drivers
 
       - name: Full npm release gate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm run release:check
 
       - name: Full Bun release gate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bun run release:check
 
       - name: Verify Bun can install the package graph

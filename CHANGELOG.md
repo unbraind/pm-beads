@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Authenticate CI release lookups and continue merged releases from their tag ([pm-beads-ci-token-continuation](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-ci-token-continuation.toon))
+
 ### Dependencies
 
-- Bump the dependencies group across 1 directory with 3 updates
+- Bump the dependencies group across 1 directory with 3 updates ([#308](https://github.com/unbraind/pm-beads/pull/308))
 
 ## 2026.12.23 - 2026-12-23
 
