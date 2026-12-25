@@ -1346,8 +1346,12 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   // With --upsert, look up existing items so a matching bead id updates the
   // prior item instead of creating a duplicate. Built once, up front (also in
   // dry-run, so the preview reports create vs. update accurately).
-  // Parents and dependencies can also name items of the workspace.
-  const relationshipItems = opts.upsert || records.some(item => item.parent !== undefined || extractBlockerIds(item).length > 0)
+  // Parents and dependencies can also name items of the workspace. An id that this
+  // import creates never stands for an older item, even if its creation fails.
+  const importing = records.filter(item => beadPassesFilter(item, opts.typeOverride, opts.filter));
+  const ownIds = new Set(importing.map(item => scalarString(item.id)));
+  const namesWorkspaceItem = opts.dryRun !== true && importing.some(item => extractBlockerIds(item).some(id => !ownIds.has(id)));
+  const relationshipItems = opts.upsert || namesWorkspaceItem || records.some(item => item.parent !== undefined)
     ? await readWorkspaceItems(pmRoot) : [];
   const existingItems = opts.upsert ? relationshipItems : [];
   const existingIndex = opts.upsert
@@ -1356,10 +1360,9 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
   // Map of original bead id -> the pm id we created/updated for it (wires deps).
   const beadToPm = new Map<string, string>();
-  for (const item of relationshipItems) {
-    beadToPm.set(item.id!, item.id!);
-  }
-  for (const [external, item] of buildBeadIndex(relationshipItems)) beadToPm.set(external, item.pmId);
+  const workspaceIds = [...relationshipItems.map(item => [item.id!, item.id!] as const),
+    ...[...buildBeadIndex(relationshipItems)].map(([external, item]) => [external, item.pmId] as const)];
+  for (const [id, pmId] of workspaceIds) if (opts.upsert || !ownIds.has(id)) beadToPm.set(id, pmId);
 
   const touched: Array<{ beadId?: string; pmId: string; blockers: string[]; upserted: boolean; bead: BeadsItem }> = [];
   let imported = 0;
