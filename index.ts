@@ -364,10 +364,13 @@ export function normalizeBeadKey(id: unknown): string | undefined {
   return t.length ? t : undefined;
 }
 
-/** Turn a JSON value into text. An object with its own `toString` field cannot be converted by `String`. */
+/**
+ * Turn any JSON value into text without throwing. `String` fails on an object with its own
+ * `toString` field and on arrays nested thousands of levels deep.
+ */
 function textOf(value: unknown): string {
   try { return String(value); }
-  catch { return JSON.stringify(value); }
+  catch { return Object.prototype.toString.call(value); }
 }
 
 /** Read the title that a row gives, in either spelling and before its type is checked. */

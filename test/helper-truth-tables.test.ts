@@ -317,8 +317,9 @@ test("malformed rows are reported by line and never stop an import halfway", asy
   t.after(() => ext.deactivate());
   const { dir, pmRoot } = await scratchTracker(t, "beads-odd-rows-", { author: "fixture", subdir: "tracker" });
   const file = join(dir, "in.jsonl");
-  writeFileSync(file, jsonl([{ id: "bd-a", title: "A" }, { id: "bd-b", title: "B", status: odd, priority: odd, assignee: odd, labels: [odd] }]), "utf-8");
-  assert.equal((await runImport(ext, { pmRoot, args: [file] })).imported, 2);
+  writeFileSync(file, jsonl([{ id: "bd-a", title: "A" }, { id: "bd-b", title: "B", status: odd, priority: odd, assignee: odd, labels: [odd] }])
+    + `{"id":"bd-c","title":"C","status":${"[".repeat(20_000)}${"]".repeat(20_000)}}\n`, "utf-8");
+  assert.equal((await runImport(ext, { pmRoot, args: [file] })).imported, 3);
 });
 
 test("an import refuses a blocks edge that the blocked row does not list", async t => {
