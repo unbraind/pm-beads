@@ -48,7 +48,7 @@ import { registerForecastCommands, assertBeadsDialectImportable, readBeadsProduc
 export * from "./forecast.ts";
 import { registerRepairCommands } from "./repair.ts";
 export * from "./repair.ts";
-import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, suppressHostOutput, listAllItemMetadata, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
+import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, suppressHostOutput, listAllItemMetadata, readSettings, resolveItemTypeRegistry, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
 import { beadsMutationAuthor, sourceDependency } from "./mutation.ts";
 import { legacyBeadIdentity, reportLegacyBeadIdentities, registerIdentityMigrationCommand } from "./identity.ts";
 // Top-level SDK runtime import. This fleet once believed extensions could not
@@ -861,7 +861,10 @@ export function describeRepairFailure(repair: {
 async function readWorkspaceBeadIds(pmRoot: string): Promise<Set<string> | undefined> {
   let items: PmItem[] | undefined;
   try {
-    items = metadataToPmItems(await listAllItemMetadata(pmRoot));
+    // Without the workspace settings the SDK reads only the built-in item types.
+    const settings = await readSettings(pmRoot);
+    items = metadataToPmItems(await listAllItemMetadata(pmRoot, settings.item_format,
+      resolveItemTypeRegistry(settings).type_to_folder, undefined, settings.schema));
   } catch {
     /* SDK store read failed — fall back to the CLI read path below. */
   }

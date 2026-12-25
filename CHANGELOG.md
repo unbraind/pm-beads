@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Valid imports are refused when they depend on an item of a custom type ([pm-beads-custom-type-references](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-custom-type-references.toon))
+
 ## 2026.12.25 - 2026-12-25
 
 ### Dependencies
