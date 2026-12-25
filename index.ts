@@ -262,7 +262,7 @@ export function resolveWorkspaceCheck(options: Record<string, unknown>): boolean
  */
 export function mapStatus(raw: unknown): string {
   if (raw === undefined || raw === null) return "open";
-  const s = String(raw).trim().toLowerCase();
+  const s = textOf(raw).trim().toLowerCase();
   if (!s) return "open";
   const map: Record<string, string> = {
     open: "open", todo: "open", new: "open",
@@ -308,7 +308,7 @@ export function pmStatusToBeads(raw: string | undefined): string {
  */
 export function mapPriority(raw: number | string | undefined): string | undefined {
   if (raw === undefined || raw === null) return undefined;
-  const n = typeof raw === "number" ? raw : parseInt(String(raw), 10);
+  const n = typeof raw === "number" ? raw : parseInt(textOf(raw), 10);
   if (isNaN(n)) return undefined;
   return String(Math.min(4, Math.max(0, n)));
 }
@@ -360,8 +360,14 @@ export const KNOWN_BEADS_STATUSES = new Set<string>([
  */
 export function normalizeBeadKey(id: unknown): string | undefined {
   if (id === undefined || id === null) return undefined;
-  const t = String(id).trim();
+  const t = textOf(id).trim();
   return t.length ? t : undefined;
+}
+
+/** Turn a JSON value into text. An object with its own `toString` field cannot be converted by `String`. */
+function textOf(value: unknown): string {
+  try { return String(value); }
+  catch { return JSON.stringify(value); }
 }
 
 /**
@@ -376,18 +382,21 @@ export function normalizeBeadKey(id: unknown): string | undefined {
  * usable title.
  *
  * @param item - The Beads record to read a title from.
- * @returns The trimmed title, or the empty string when both spellings are absent.
+ * @returns The trimmed title, or the empty string when both spellings are absent
+ * or the title is neither text nor a number.
  */
 export function beadTitle(item: BeadsItem): string {
-  return String(item.title || item.name || "").trim();
+  const title: unknown = item.title || item.name || "";
+  return typeof title === "string" || typeof title === "number" ? String(title).trim() : "";
 }
 
 /**
  * Flatten the many ways a Beads record can express blocker edges into one list.
  *
  * Reads `dependencies` (string or object form, honoring `depends_on_id` and the
- * `blocked_by`/`depends_on`/`blocks_me` kinds), `blocked_by`, and `blocks`,
- * returning the upstream bead ids that block this item, de-duplicated.
+ * `blocked_by`/`depends_on`/`blocks_me` kinds) and `blocked_by`, returning the
+ * upstream bead ids that block this item, de-duplicated. `blocks` names the
+ * opposite direction and is not read here; see {@link unlistedBlocks}.
  *
  * @param item - The Beads record to read edges from.
  * @returns The upstream blocker bead ids.
@@ -442,7 +451,7 @@ function beadLabels(item: BeadsItem): string[] {
 
 function scalarString(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
-  const value = String(raw).trim();
+  const value = textOf(raw).trim();
   return value ? value : undefined;
 }
 
@@ -743,7 +752,9 @@ export function validateBeadsText(
   for (const { line, item } of parsed) {
     const title = beadTitle(item);
     if (!title) {
-      issues.push({ line, severity: "error", code: "missing_title", message: "missing required field: title" });
+      const wrongType = typeof (item.title || item.name || "") !== "string";
+      issues.push({ line, severity: "error", code: "missing_title",
+        message: wrongType ? "title must be text or a number" : "missing required field: title" });
     }
     if (typeof item.status === "string" && item.status.trim() &&
         !KNOWN_BEADS_STATUSES.has(item.status.trim().toLowerCase())) {
@@ -1185,6 +1196,26 @@ export function buildBeadIndex(items: PmItem[]): Map<string, ExistingBeadItem> {
   return index;
 }
 
+/**
+ * Report `blocks` edges that the blocked row does not list itself.
+ *
+ * The import stores an edge on the blocked item, from its `dependencies` or `blocked_by`.
+ * An edge that only the blocking row names would be lost without a word.
+ *
+ * @param rows - The parsed rows with their line numbers.
+ * @returns One error for each edge that the import would lose.
+ */
+function unlistedBlocks(rows: Array<{ line: number; item: BeadsItem }>): ValidationIssue[] {
+  const listed = new Set(rows.flatMap(({ item }) => extractBlockerIds(item).map(blocker => JSON.stringify([normalizeBeadKey(item.id), blocker]))));
+  return rows.flatMap(({ line, item }) => {
+    const id = normalizeBeadKey(item.id);
+    return [item.blocks].flat().map(normalizeBeadKey)
+      .filter(blocked => blocked !== undefined && !(id && listed.has(JSON.stringify([blocked, id]))))
+      .map(blocked => ({ line, severity: "error" as const, code: "unsupported_blocks",
+        message: `"blocks" is not imported from this row; list ${id ? `"${id}"` : "its id"} in "blocked_by" of "${blocked}"` }));
+  });
+}
+
 // Read a Beads JSONL file and run the structural validator over it,
 // cross-checking dependency edges against the workspace when a pm root is
 // supplied. Returns the full ValidationReport (does NOT throw on errors) so
@@ -1208,7 +1239,12 @@ export async function validateBeadsImportText(raw: string, pmRoot?: string, file
 
   const report = validateBeadsText(raw, file, workspaceBeadIds);
   if (report.valid) {
-    const rows = raw.split("\n").filter(line => line.trim()).map(line => JSON.parse(line) as BeadsItem);
+    const numbered = raw.split("\n").map((text, index) => ({ line: index + 1, text })).filter(({ text }) => text.trim())
+      .map(({ line, text }) => ({ line, item: JSON.parse(text) as BeadsItem }));
+    const rows = numbered.map(({ item }) => item);
+    const lost = unlistedBlocks(numbered);
+    report.issues.push(...lost);
+    report.valid = lost.length === 0;
     const parentIds = new Set(workspaceBeadIds);
     if (pmRoot && rows.some(row => row.parent !== undefined) && existsSync(pmRoot)) {
       for (const item of await readWorkspaceItems(pmRoot, true)) parentIds.add(item.id!);
@@ -2148,7 +2184,7 @@ export function normalizeDiffField(bead: BeadsItem, field: DiffField): string {
     case "assignee":
       return beadAssignee(bead) ?? "";
     case "parent":
-      return String(bead.parent ?? "").trim();
+      return textOf(bead.parent ?? "").trim();
     case "deadline":
       return beadDeadline(bead) ?? "";
     case "dependencies": {

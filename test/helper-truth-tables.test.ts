@@ -28,6 +28,8 @@ import {
   pmItemToBead,
   metadataToPmItems,
   pmItemPassesFilter,
+  validateBeadsImportText,
+  validateBeadsText,
 } from "../index.ts";
 import {envelope, harness, jsonl, runCommand, runConfiguredImport, runExport, runImport, stubScenario} from "./helpers.ts";
 import { isHostOutputSuppressed } from "@unbrained/pm-cli/sdk";
@@ -293,4 +295,34 @@ test("stubScenario restores pre-existing stub env vars on teardown, so nested sc
   // The outermost teardown, having captured undefined, clears the variables.
   assert.equal(process.env.PM_STUB_SCENARIO, undefined);
   assert.equal(process.env.STUB_PM_LOG, undefined);
+});
+
+test("malformed rows are reported by line and never stop an import halfway", async t => {
+  const report = async (...rows: Record<string, unknown>[]) => (await validateBeadsImportText(jsonl(rows))).issues.map(issue => [issue.line, issue.code, issue.message]);
+  // JSON can hold an object whose own toString is no function, which String() cannot convert.
+  const odd = { toString: 1 };
+  for (const title of [odd, { text: "A" }, ["A"], true]) {
+    assert.deepEqual(await report({ id: "bd-a", title: "A" }, { id: "bd-b", title, name: "B" }), [[2, "missing_title", "title must be text or a number"]]);
+  }
+  assert.deepEqual(await report({ id: "bd-a", title: 5 }, { id: "bd-b", title: null, name: "B" }), []);
+  assert.deepEqual((await report({ id: "bd-a", title: "A", blocked_by: odd })).map(issue => issue[1]), ["dangling_dependency"]);
+
+  const ext = await harness();
+  t.after(() => ext.deactivate());
+  const { dir, pmRoot } = await scratchTracker(t, "beads-odd-rows-", { author: "fixture", subdir: "tracker" });
+  const file = join(dir, "in.jsonl");
+  writeFileSync(file, jsonl([{ id: "bd-a", title: "A" }, { id: "bd-b", title: "B", status: odd, priority: odd, assignee: odd, labels: [odd] }]), "utf-8");
+  assert.equal((await runImport(ext, { pmRoot, args: [file] })).imported, 2);
+});
+
+test("an import refuses a blocks edge that the blocked row does not list", async () => {
+  const report = async (...rows: Record<string, unknown>[]) => (await validateBeadsImportText(jsonl(rows))).issues.map(issue => [issue.line, issue.code, issue.message]);
+  const lost = (id: string, blocked: string) => [1, "unsupported_blocks", `"blocks" is not imported from this row; list ${id} in "blocked_by" of "${blocked}"`];
+  const b = { id: "bd-b", title: "B" };
+  assert.deepEqual(await report({ id: "bd-a", title: "A", blocks: ["bd-b", "bd-c"] }, { ...b, blocked_by: "bd-a" }), [lost('"bd-a"', "bd-c")]);
+  assert.deepEqual(await report({ id: "bd-a", title: "A", blocks: "bd-b" }, b), [lost('"bd-a"', "bd-b")]);
+  assert.deepEqual(await report({ title: "A", blocks: "bd-b" }, b), [lost("its id", "bd-b")]);
+  assert.deepEqual(await report({ id: "bd-a", title: "A", blocks: [] }, { ...b, blocks: "" }), []);
+  // The structural check stays usable for snapshots, which keep the field as it is.
+  assert.equal(validateBeadsText(jsonl([{ id: "bd-a", title: "A", blocks: "bd-b" }, b])).valid, true);
 });

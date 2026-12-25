@@ -353,6 +353,10 @@ Legacy aliases are also accepted: `type`, `tags`, `assignee`, `deadline`,
 `due_date`, `due_at`, `sprint`, `release`,
 `dependencies: [{ "id": "...", "kind": "blocked_by" }]`, and `blocked_by: "..."`.
 
+The import reads dependencies from the blocked row. If a row names another one in
+`blocks` and that row does not list it in `dependencies` or `blocked_by`, validation
+and import refuse the file, because the dependency would be lost.
+
 ```jsonl
 {"id":"bd-001","title":"Design schema","issue_type":"feature","status":"closed","priority":1}
 {"id":"bd-002","title":"Implement API","issue_type":"task","status":"in_progress","dependencies":[{"issue_id":"bd-002","depends_on_id":"bd-001","type":"blocks"}]}
