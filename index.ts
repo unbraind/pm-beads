@@ -1346,8 +1346,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   // With --upsert, look up existing items so a matching bead id updates the
   // prior item instead of creating a duplicate. Built once, up front (also in
   // dry-run, so the preview reports create vs. update accurately).
-  // Parents and dependencies can also name items of the workspace. An id that this
-  // import creates never stands for an older item, even if its creation fails.
+  // Parents and dependencies can also name items of the workspace.
   const importing = records.filter(item => beadPassesFilter(item, opts.typeOverride, opts.filter));
   const ownIds = new Set(importing.map(item => scalarString(item.id)));
   const namesWorkspaceItem = opts.dryRun !== true && importing.some(item => extractBlockerIds(item).some(id => !ownIds.has(id)));
@@ -1360,9 +1359,10 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
   // Map of original bead id -> the pm id we created/updated for it (wires deps).
   const beadToPm = new Map<string, string>();
-  const workspaceIds = [...relationshipItems.map(item => [item.id!, item.id!] as const),
-    ...[...buildBeadIndex(relationshipItems)].map(([external, item]) => [external, item.pmId] as const)];
-  for (const [id, pmId] of workspaceIds) if (opts.upsert || !ownIds.has(id)) beadToPm.set(id, pmId);
+  for (const item of relationshipItems) {
+    beadToPm.set(item.id!, item.id!);
+  }
+  for (const [external, item] of buildBeadIndex(relationshipItems)) beadToPm.set(external, item.pmId);
 
   const touched: Array<{ beadId?: string; pmId: string; blockers: string[]; upserted: boolean; bead: BeadsItem }> = [];
   let imported = 0;
@@ -1655,9 +1655,13 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
     // last explicit edit, whereas an explicit empty parent cancels it.
     const relationshipEdits = new Map(touched.map(entry => [entry.pmId, entry]));
     const parentEdits = new Map(touched.filter(entry => typeof entry.bead.parent === "string").map(entry => [entry.pmId, entry]));
+    // Without --upsert, a dependency on an id of this file means the item created here.
+    // It never falls back to an older item, even if that creation failed.
+    const createdHere = new Map(touched.map(entry => [entry.beadId, entry.pmId]));
+    const blockerItem = (id: string) => (opts.upsert || !ownIds.has(id) ? beadToPm : createdHere).get(id);
     for (const entry of relationshipEdits.values()) {
       const resolvedBlockers = entry.blockers
-        .map((b) => ({ bead: b, pm: beadToPm.get(b) }))
+        .map((b) => ({ bead: b, pm: blockerItem(b) }))
         .filter((b) => {
           if (!b.pm) console.error(`  dep skipped: ${entry.pmId} blocked_by unknown bead ${b.bead}`);
           return Boolean(b.pm);

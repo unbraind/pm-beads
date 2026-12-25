@@ -168,6 +168,10 @@ test("a default import links dependencies on items that are already in the works
   assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "filter-type": "bug" } })).dependencies, 1);
   // Both rows are created without ids here. The dependency must not fall back to the older bd-task.
   assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "no-preserve-ids": true } })).dependencies, 0);
+  // Parents are checked against the workspace, so they keep meaning the older item.
+  writeFileSync(file, jsonl([{ id: "bd-task", title: "Task" }, { id: "bd-child", title: "Child", parent: "bd-task" }]), "utf-8");
+  assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "no-preserve-ids": true } })).parents, 1);
+  assert.equal((await client.listAllComplete()).items.find(item => item.title === "Child")?.parent, ids.get("bd-task"));
 });
 
 test("a dry run with dependencies needs no tracker", async t => {
