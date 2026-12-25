@@ -726,7 +726,8 @@ function unlistedBlocks(rows: Array<{ line: number; item: BeadsItem }>, imports:
     same.push(item);
     byId.set(id, same);
   }
-  return rows.flatMap(({ line, item }) => {
+  // A row without an id that is not imported either names nothing that could be linked.
+  return rows.filter(({ item }) => imports(item) || normalizeBeadKey(item.id)).flatMap(({ line, item }) => {
     const id = normalizeBeadKey(item.id);
     const lost = (blocked: string | undefined) => blocked !== undefined &&
       (byId.get(blocked)?.some(row => imports(row) && !(id && extractBlockerIds(row).includes(id))) ?? imports(item));

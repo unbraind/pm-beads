@@ -338,7 +338,8 @@ test("an import refuses a blocks edge that the blocked row does not list", async
   t.after(() => ext.deactivate());
   const { dir, pmRoot } = await scratchTracker(t, "beads-blocks-", { author: "fixture", subdir: "tracker" });
   const file = join(dir, "in.jsonl");
-  writeFileSync(file, jsonl([{ id: "bd-a", title: "A", status: "closed", blocks: "bd-b" }, { ...b, status: "closed" }, { id: "bd-c", title: "C", blocks: "bd-a" }]), "utf-8");
+  writeFileSync(file, jsonl([{ id: "bd-a", title: "A", status: "closed", blocks: "bd-b" }, { ...b, status: "closed" }, { id: "bd-c", title: "C", blocks: "bd-a" },
+    { title: "No id", status: "closed", blocks: "bd-c" }]), "utf-8");
   assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "filter-status": "open" } })).imported, 1);
   await assert.rejects(runImport(ext, { pmRoot, args: [file] }), /unsupported_blocks/);
   writeFileSync(file, jsonl([{ id: "bd-a", title: "A", status: "closed", blocks: "bd-b" }, { ...b, status: "constructor" }]), "utf-8");
