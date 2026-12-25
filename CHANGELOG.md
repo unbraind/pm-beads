@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.25 - 2026-12-25
+
+### Dependencies
+
+- Bump pm-changelog ([#317](https://github.com/unbraind/pm-beads/pull/317))
+
 ## 2026.12.24 - 2026-12-24
 
 ### Fixed
