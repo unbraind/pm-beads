@@ -147,6 +147,22 @@ test("the configured importer falls back to the file key when args carry no posi
   assert.deepEqual((await client.listAllComplete()).items.map(item => item.bead_id), ["bd-opt"]);
 });
 
+test("a default import links dependencies on items that are already in the workspace", async t => {
+  const ext = await harness();
+  t.after(() => ext.deactivate());
+  const { dir, pmRoot, client } = await scratchTracker(t, "beads-workspace-deps-", { author: "fixture", subdir: "tracker" });
+  await client.schema("add-type", { name: "Experiment" });
+  const file = join(dir, "in.jsonl");
+  writeFileSync(file, jsonl([{ id: "bd-task", title: "Task" }, { id: "bd-custom", title: "Custom" }]), "utf-8");
+  await runImport(ext, { pmRoot, args: [file], options: {} });
+  const ids = new Map((await client.listAllComplete()).items.map(item => [item.bead_id, item.id]));
+  await client.update(ids.get("bd-custom")!, { type: "Experiment" });
+  writeFileSync(file, jsonl([{ id: "bd-new", title: "New", dependencies: ["bd-task", "bd-custom"] }]), "utf-8");
+  assert.equal((await runImport(ext, { pmRoot, args: [file], options: {} })).dependencies, 2);
+  const added = (await client.listAllComplete()).items.find(item => item.bead_id === "bd-new");
+  assert.deepEqual(added?.dependencies?.map(edge => edge.id).sort(), [ids.get("bd-task"), ids.get("bd-custom")].sort());
+});
+
 test("handlers tolerate an entirely omitted options bag", async () => {
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([{ id: "pm-1", title: "One", status: "open" }]) });

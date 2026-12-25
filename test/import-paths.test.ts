@@ -447,21 +447,19 @@ test("the legacy beads-import alias command runs the same import core", async ()
   }
 });
 
-test("a cross-workspace dependency that resolves in the workspace skips its edge with a warning", { skip: CHMOD_ROOT_SKIP }, async () => {
+test("an import that depends on a workspace item refuses an unreadable tracker before it writes", { skip: CHMOD_ROOT_SKIP }, async () => {
   const ext = await harness();
   const s = stubScenario({
     listEnvelope: envelope([{ id: "pm-old", title: "Old", description: "[bead_id: bd-old]" }]),
   });
   try {
-    // An unreadable root forces the SDK store to refuse so the CLI fallback
-    // (the scripted pm) supplies the workspace marker ids.
+    // The CLI fallback (the scripted pm) knows bd-old, so the file is valid.
+    // Linking it needs the tracker itself, which the SDK cannot read.
     mkdirSync(join(s.dir, "ws"), { recursive: true });
     chmodSync(join(s.dir, "ws"), 0o000);
     const file = writeImportRows(s, [{ id: "bd-new", title: "Depends on old", dependencies: ["bd-old"] }]);
-    const result = await importFromStub(ext, s, file);
-    assert.equal(result.imported, 1);
-    // bd-old is not imported this run, so the edge is skipped (not dangling).
-    assert.ok(!s.logLines().some((argv) => argv.includes("--dep")));
+    await assert.rejects(importFromStub(ext, s, file), /Tracker root is not readable/u);
+    assert.ok(!s.logLines().some((argv) => argv.includes("create") || argv.includes("update")));
   } finally {
     chmodSync(join(s.dir, "ws"), 0o755);
     await ext.deactivate();

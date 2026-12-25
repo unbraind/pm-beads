@@ -1346,7 +1346,9 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   // With --upsert, look up existing items so a matching bead id updates the
   // prior item instead of creating a duplicate. Built once, up front (also in
   // dry-run, so the preview reports create vs. update accurately).
-  const relationshipItems = opts.upsert || records.some(item => item.parent !== undefined) ? await readWorkspaceItems(pmRoot) : [];
+  // Parents and dependencies can also name items of the workspace.
+  const relationshipItems = opts.upsert || records.some(item => item.parent !== undefined || extractBlockerIds(item).length > 0)
+    ? await readWorkspaceItems(pmRoot) : [];
   const existingItems = opts.upsert ? relationshipItems : [];
   const existingIndex = opts.upsert
     ? buildBeadIndex(existingItems)
