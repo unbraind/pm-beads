@@ -272,7 +272,7 @@ export function mapStatus(raw: unknown): string {
     canceled: "canceled", cancelled: "canceled",
     draft: "draft",
   };
-  return map[s] ?? "open";
+  return Object.hasOwn(map, s) ? map[s] : "open";
 }
 
 /**
@@ -712,7 +712,7 @@ export function detectDependencyCycles(adj: Map<string, string[]>): string[][] {
  * Report `blocks` edges that the import would lose.
  *
  * The import stores an edge on the blocked item, from its `dependencies` or `blocked_by`.
- * Every imported row of the blocked item must list the edge, because the last row wins.
+ * Every imported row of the blocked item must list the edge, because the options decide which row wins.
  *
  * @param rows - The parsed rows with their line numbers.
  * @param imports - Tells whether the import writes a row.
@@ -726,10 +726,10 @@ function unlistedBlocks(rows: Array<{ line: number; item: BeadsItem }>, imports:
     same.push(item);
     byId.set(id, same);
   }
-  return rows.filter(({ item }) => imports(item)).flatMap(({ line, item }) => {
+  return rows.flatMap(({ line, item }) => {
     const id = normalizeBeadKey(item.id);
-    const lost = (blocked: string | undefined) => blocked !== undefined && (!byId.has(blocked) ||
-      byId.get(blocked)!.some(row => imports(row) && !(id && extractBlockerIds(row).includes(id))));
+    const lost = (blocked: string | undefined) => blocked !== undefined &&
+      (byId.get(blocked)?.some(row => imports(row) && !(id && extractBlockerIds(row).includes(id))) ?? imports(item));
     return [item.blocks].flat().map(normalizeBeadKey).filter(lost)
       .map(blocked => ({ line, severity: "error" as const, code: "unsupported_blocks",
         message: `"blocks" is not imported from this row; list ${id ? `"${id}"` : "its id"} in "blocked_by" of "${blocked}"` }));
@@ -1260,7 +1260,8 @@ export async function validateBeadsImportText(
   const workspaceBeadIds = pmRoot ? await readWorkspaceBeadIds(pmRoot) : undefined;
 
   const report = validateBeadsText(raw, file, workspaceBeadIds, imports);
-  if (report.valid) {
+  // A lost edge says nothing about the parents, so both are reported together.
+  if (report.issues.every(issue => issue.severity !== "error" || issue.code === "unsupported_blocks")) {
     const rows = raw.split("\n").filter(line => line.trim()).map(line => JSON.parse(line) as BeadsItem);
     const parentIds = new Set(workspaceBeadIds);
     if (pmRoot && rows.some(row => row.parent !== undefined) && existsSync(pmRoot)) {

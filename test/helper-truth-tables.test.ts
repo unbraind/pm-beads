@@ -331,8 +331,9 @@ test("an import refuses a blocks edge that the blocked row does not list", async
   // The last row of an item wins, so each of them must list the edge. Other errors do not hide the report.
   assert.deepEqual(await report({ id: "bd-a", title: "A", blocks: "bd-b" }, { ...b, blocked_by: "bd-a" }, b, { title: "" }),
     [[4, "missing_title", "missing required field: title"], lost('"bd-a"', "bd-b")]);
+  assert.deepEqual((await report({ id: "bd-a", title: "A", blocks: "bd-b" }, { ...b, parent: "bd-none" })).map(issue => issue[0]), [1, 0]);
 
-  // Rows that a filter leaves out lose nothing.
+  // Only the blocked row counts for a filter, because an upsert replaces its dependencies.
   const ext = await harness();
   t.after(() => ext.deactivate());
   const { dir, pmRoot } = await scratchTracker(t, "beads-blocks-", { author: "fixture", subdir: "tracker" });
@@ -340,6 +341,8 @@ test("an import refuses a blocks edge that the blocked row does not list", async
   writeFileSync(file, jsonl([{ id: "bd-a", title: "A", status: "closed", blocks: "bd-b" }, { ...b, status: "closed" }, { id: "bd-c", title: "C", blocks: "bd-a" }]), "utf-8");
   assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "filter-status": "open" } })).imported, 1);
   await assert.rejects(runImport(ext, { pmRoot, args: [file] }), /unsupported_blocks/);
+  writeFileSync(file, jsonl([{ id: "bd-a", title: "A", status: "closed", blocks: "bd-b" }, { ...b, status: "constructor" }]), "utf-8");
+  await assert.rejects(runImport(ext, { pmRoot, args: [file], options: { upsert: true, "filter-status": "open" } }), /unsupported_blocks/);
   // The structural check stays usable for snapshots, which keep the field as it is.
   assert.equal(validateBeadsText(jsonl([{ id: "bd-a", title: "A", blocks: "bd-b" }, b])).valid, true);
 });
