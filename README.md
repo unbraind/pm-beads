@@ -355,7 +355,8 @@ Legacy aliases are also accepted: `type`, `tags`, `assignee`, `deadline`,
 
 The import reads dependencies from the blocked row. If a row names another one in
 `blocks` and that row does not list it in `dependencies` or `blocked_by`, validation
-and import refuse the file, because the dependency would be lost.
+and import refuse the file, because the dependency would be lost. Rows that an import
+filter leaves out are not checked.
 
 ```jsonl
 {"id":"bd-001","title":"Design schema","issue_type":"feature","status":"closed","priority":1}

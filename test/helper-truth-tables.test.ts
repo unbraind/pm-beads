@@ -297,14 +297,20 @@ test("stubScenario restores pre-existing stub env vars on teardown, so nested sc
   assert.equal(process.env.STUB_PM_LOG, undefined);
 });
 
+/** List what the import check reports for these rows. */
+async function report(...rows: Record<string, unknown>[]) {
+  return (await validateBeadsImportText(jsonl(rows))).issues.filter(issue => issue.code !== "duplicate_id")
+    .map(issue => [issue.line, issue.code, issue.message]);
+}
+
 test("malformed rows are reported by line and never stop an import halfway", async t => {
-  const report = async (...rows: Record<string, unknown>[]) => (await validateBeadsImportText(jsonl(rows))).issues.map(issue => [issue.line, issue.code, issue.message]);
   // JSON can hold an object whose own toString is no function, which String() cannot convert.
   const odd = { toString: 1 };
-  for (const title of [odd, { text: "A" }, ["A"], true]) {
+  for (const title of [odd, { text: "A" }, ["A"], true, false]) {
     assert.deepEqual(await report({ id: "bd-a", title: "A" }, { id: "bd-b", title, name: "B" }), [[2, "missing_title", "title must be text or a number"]]);
   }
-  assert.deepEqual(await report({ id: "bd-a", title: 5 }, { id: "bd-b", title: null, name: "B" }), []);
+  assert.deepEqual(await report({ id: "bd-a", title: 5 }, { id: "bd-b", title: null, name: "B" }, { id: "bd-c", title: 0 }), []);
+  assert.equal(beadTitle({ title: 0, name: "B" } as never), "0");
   assert.deepEqual((await report({ id: "bd-a", title: "A", blocked_by: odd })).map(issue => issue[1]), ["dangling_dependency"]);
 
   const ext = await harness();
@@ -315,14 +321,25 @@ test("malformed rows are reported by line and never stop an import halfway", asy
   assert.equal((await runImport(ext, { pmRoot, args: [file] })).imported, 2);
 });
 
-test("an import refuses a blocks edge that the blocked row does not list", async () => {
-  const report = async (...rows: Record<string, unknown>[]) => (await validateBeadsImportText(jsonl(rows))).issues.map(issue => [issue.line, issue.code, issue.message]);
+test("an import refuses a blocks edge that the blocked row does not list", async t => {
   const lost = (id: string, blocked: string) => [1, "unsupported_blocks", `"blocks" is not imported from this row; list ${id} in "blocked_by" of "${blocked}"`];
   const b = { id: "bd-b", title: "B" };
   assert.deepEqual(await report({ id: "bd-a", title: "A", blocks: ["bd-b", "bd-c"] }, { ...b, blocked_by: "bd-a" }), [lost('"bd-a"', "bd-c")]);
   assert.deepEqual(await report({ id: "bd-a", title: "A", blocks: "bd-b" }, b), [lost('"bd-a"', "bd-b")]);
   assert.deepEqual(await report({ title: "A", blocks: "bd-b" }, b), [lost("its id", "bd-b")]);
   assert.deepEqual(await report({ id: "bd-a", title: "A", blocks: [] }, { ...b, blocks: "" }), []);
+  // The last row of an item wins, so each of them must list the edge. Other errors do not hide the report.
+  assert.deepEqual(await report({ id: "bd-a", title: "A", blocks: "bd-b" }, { ...b, blocked_by: "bd-a" }, b, { title: "" }),
+    [[4, "missing_title", "missing required field: title"], lost('"bd-a"', "bd-b")]);
+
+  // Rows that a filter leaves out lose nothing.
+  const ext = await harness();
+  t.after(() => ext.deactivate());
+  const { dir, pmRoot } = await scratchTracker(t, "beads-blocks-", { author: "fixture", subdir: "tracker" });
+  const file = join(dir, "in.jsonl");
+  writeFileSync(file, jsonl([{ id: "bd-a", title: "A", status: "closed", blocks: "bd-b" }, { ...b, status: "closed" }, { id: "bd-c", title: "C", blocks: "bd-a" }]), "utf-8");
+  assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "filter-status": "open" } })).imported, 1);
+  await assert.rejects(runImport(ext, { pmRoot, args: [file] }), /unsupported_blocks/);
   // The structural check stays usable for snapshots, which keep the field as it is.
   assert.equal(validateBeadsText(jsonl([{ id: "bd-a", title: "A", blocks: "bd-b" }, b])).valid, true);
 });

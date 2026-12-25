@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags: []
 created_at: "2026-10-28T20:02:19.800Z"
-updated_at: "2026-12-25T19:52:19.702Z"
+updated_at: "2026-12-25T20:01:37.735Z"
 closed_at: "2026-12-25T19:52:19.687Z"
 completed_at: "2026-12-25T19:52:19.687Z"
 author: codex-agent
@@ -17,6 +17,8 @@ resolution: "Titles must be text or a number, and all field values are converted
 expected_result: Malformed rows are reported by line.
 actual_result: "The new test reports four malformed titles by line and imports a row with malformed status, priority, assignee and labels. It fails without the fix."
 component: import
+comments[1]{created_at,author,text}:
+  "2026-12-25T20:01:37.735Z",claude-orchestrator,"A title of 0 counts as given, and a title of false is reported even if name is present."
 files[2]{path,scope}:
   index.ts,project
   test/helper-truth-tables.test.ts,project
