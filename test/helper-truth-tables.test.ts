@@ -147,6 +147,42 @@ test("the configured importer falls back to the file key when args carry no posi
   assert.deepEqual((await client.listAllComplete()).items.map(item => item.bead_id), ["bd-opt"]);
 });
 
+test("a default import links dependencies on items that are already in the workspace", async t => {
+  const ext = await harness();
+  t.after(() => ext.deactivate());
+  const { dir, pmRoot, client } = await scratchTracker(t, "beads-workspace-deps-", { author: "fixture", subdir: "tracker" });
+  await client.schema("add-type", { name: "Experiment" });
+  const file = join(dir, "in.jsonl");
+  writeFileSync(file, jsonl([{ id: "bd-task", title: "Task" }, { id: "bd-custom", title: "Custom" }]), "utf-8");
+  await runImport(ext, { pmRoot, args: [file], options: {} });
+  const ids = new Map((await client.listAllComplete()).items.map(item => [item.bead_id, item.id]));
+  await client.update(ids.get("bd-custom")!, { type: "Experiment" });
+  writeFileSync(file, jsonl([{ id: "bd-new", title: "New", dependencies: ["bd-task", "bd-custom"] }]), "utf-8");
+  assert.equal((await runImport(ext, { pmRoot, args: [file], options: {} })).dependencies, 2);
+  const added = (await client.listAllComplete()).items.find(item => item.bead_id === "bd-new");
+  assert.deepEqual(added?.dependencies?.map(edge => edge.id).sort(), [ids.get("bd-task"), ids.get("bd-custom")].sort());
+
+  // A row that the filter leaves out is not created, so its id means the workspace item.
+  writeFileSync(file, jsonl([{ id: "bd-task", title: "Task", issue_type: "task" },
+    { id: "bd-bug", title: "Bug", issue_type: "bug", dependencies: ["bd-task"] }]), "utf-8");
+  assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "filter-type": "bug" } })).dependencies, 1);
+  // Both rows are created without ids here. The dependency must not fall back to the older bd-task.
+  assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "no-preserve-ids": true } })).dependencies, 0);
+  // Parents are checked against the workspace, so they keep meaning the older item.
+  writeFileSync(file, jsonl([{ id: "bd-task", title: "Task" }, { id: "bd-child", title: "Child", parent: "bd-task" }]), "utf-8");
+  assert.equal((await runImport(ext, { pmRoot, args: [file], options: { "no-preserve-ids": true } })).parents, 1);
+  assert.equal((await client.listAllComplete()).items.find(item => item.title === "Child")?.parent, ids.get("bd-task"));
+});
+
+test("a dry run with dependencies needs no tracker", async t => {
+  const ext = await harness();
+  t.after(() => ext.deactivate());
+  const { dir } = await scratchTracker(t, "beads-dry-deps-", { author: "fixture", subdir: "tracker" });
+  const file = join(dir, "in.jsonl");
+  writeFileSync(file, jsonl([{ id: "bd-a", title: "A" }, { id: "bd-b", title: "B", dependencies: ["bd-a"] }]), "utf-8");
+  assert.equal((await runImport(ext, { pmRoot: join(dir, "missing"), args: [file], options: { "dry-run": true } })).wouldImport, 2);
+});
+
 test("handlers tolerate an entirely omitted options bag", async () => {
   const ext = await harness();
   const s = stubScenario({ listEnvelope: envelope([{ id: "pm-1", title: "One", status: "open" }]) });

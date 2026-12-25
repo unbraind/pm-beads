@@ -253,16 +253,18 @@ test("the SDK store success path recovers bead ids from the persisted marker", a
     // the temp workspace and deactivates the extension.
     execFileSync(PM_BIN, ["--path", ws, "init"], { stdio: "ignore" });
     execFileSync(PM_BIN, ["--path", ws, "create", "--title", "Real item", "--description", "[bead_id: bd-real]"], { stdio: "ignore" });
+    execFileSync(PM_BIN, ["--path", ws, "schema", "add-type", "Experiment"], { stdio: "ignore" });
+    execFileSync(PM_BIN, ["--path", ws, "create", "--type", "Experiment", "--title", "Custom item", "--description", "[bead_id: bd-custom]"], { stdio: "ignore" });
     const file = s.jsonlPath("dep.jsonl");
-    writeFileSync(file, jsonl([{ id: "bd-1", title: "Dependent", dependencies: ["bd-real"] }]), "utf-8");
+    writeFileSync(file, jsonl([{ id: "bd-1", title: "Dependent", dependencies: ["bd-real", "bd-custom"] }]), "utf-8");
     const report = (await runCommand(ext, {
       command: "beads validate",
       args: [file],
       options: {},
       pmRoot: ws,
     })) as { valid?: boolean; issues?: Array<{ code: string }> };
-    assert.equal(report.valid, true, "the SDK store resolved the marker without any CLI spawn");
-    assert.ok(report.issues?.some((i) => i.code === "cross_workspace_dependency"));
+    assert.equal(report.valid, true, "the SDK store resolved both markers without any CLI spawn");
+    assert.deepEqual(report.issues?.map((i) => i.code), ["cross_workspace_dependency", "cross_workspace_dependency"]);
   } finally {
     await ext.deactivate();
     s.restorePath();

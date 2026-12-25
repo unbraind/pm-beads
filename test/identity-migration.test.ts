@@ -15,13 +15,17 @@ import { harness, runCommand } from './helpers.ts';
 
 const root = resolve(import.meta.dirname, '..');
 
-/** Include every regular file's bytes, symlink target and directory, without following dependencies. */
+/**
+ * Include every regular file's bytes, symlink target and directory, without following dependencies.
+ * PM's derived metadata caches are left out: a read under another cache context may republish them.
+ */
 async function trackerBytes(dir: string): Promise<Record<string, string>> {
   const files: Record<string, string> = {};
   /** Walk only the disposable tracker, including hidden files and history. */
   async function visit(relative: string): Promise<void> {
     for (const entry of await readdir(join(dir, relative), { withFileTypes: true })) {
       const name = join(relative, entry.name);
+      if (/^runtime[\\/]metadata-cache[.-]/u.test(name)) continue;
       if (entry.isDirectory()) { files[name] = 'directory'; await visit(name); }
       else if (entry.isSymbolicLink()) files[name] = `symlink:${await readlink(join(dir, name))}`;
       else files[name] = (await readFile(join(dir, name))).toString('base64');

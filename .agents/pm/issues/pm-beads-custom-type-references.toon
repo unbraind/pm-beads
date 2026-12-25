@@ -1,0 +1,29 @@
+id: pm-beads-custom-type-references
+title: Valid imports are refused when they depend on an item of a custom type
+description: "The check of dependency references read only the built-in item types of the workspace. A reference to an item of a custom type was reported as dangling_dependency, and the import was refused."
+type: Issue
+status: closed
+priority: 2
+tags[2]: import,sdk
+created_at: "2026-12-25T17:36:33.130Z"
+updated_at: "2026-12-25T17:37:04.442Z"
+deadline: "2026-12-27T00:00:00.000Z"
+closed_at: "2026-12-25T17:37:04.418Z"
+completed_at: "2026-12-25T17:37:04.418Z"
+author: claude-orchestrator
+estimated_minutes: 40
+acceptance_criteria: "A reference to an item of a custom type is a warning, and the file is valid."
+severity: medium
+repro_steps: "Give an item of a custom type a bead id, then run pm beads validate on a row that depends on it."
+resolution: "The reference check passes the workspace's item format, type folders and schema to the SDK."
+expected_result: cross_workspace_dependency as a warning.
+actual_result: The validate test covers a built-in and a custom type. It failed before the change.
+component: import
+files[3]{path,scope}:
+  index.ts,project
+  test/validate-command.test.ts,project
+  test/identity-migration.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/validate-command.test.ts test/identity-migration.test.ts,project,600,claude-orchestrator,"2026-12-25T17:36:34.658Z",local_mutation,fix/custom-type-bead-ids
+close_reason: Fixed imports that were refused because they depend on an item of a custom type.
+body: listAllItemMetadata(pmRoot) falls back to the built-in types when it gets no settings (unbraind/pm-cli#1905). The read-purity test also leaves out PM's derived metadata caches now. Since pm CLI 2026.12.23 a read under another cache context republishes them.

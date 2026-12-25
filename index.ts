@@ -48,7 +48,7 @@ import { registerForecastCommands, assertBeadsDialectImportable, readBeadsProduc
 export * from "./forecast.ts";
 import { registerRepairCommands } from "./repair.ts";
 export * from "./repair.ts";
-import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, suppressHostOutput, listAllItemMetadata, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
+import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, suppressHostOutput, listAllItemMetadata, readSettings, resolveItemTypeRegistry, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
 import { beadsMutationAuthor, sourceDependency } from "./mutation.ts";
 import { legacyBeadIdentity, reportLegacyBeadIdentities, registerIdentityMigrationCommand } from "./identity.ts";
 // Top-level SDK runtime import. This fleet once believed extensions could not
@@ -861,7 +861,10 @@ export function describeRepairFailure(repair: {
 async function readWorkspaceBeadIds(pmRoot: string): Promise<Set<string> | undefined> {
   let items: PmItem[] | undefined;
   try {
-    items = metadataToPmItems(await listAllItemMetadata(pmRoot));
+    // Without the workspace settings the SDK reads only the built-in item types.
+    const settings = await readSettings(pmRoot);
+    items = metadataToPmItems(await listAllItemMetadata(pmRoot, settings.item_format,
+      resolveItemTypeRegistry(settings).type_to_folder, undefined, settings.schema));
   } catch {
     /* SDK store read failed — fall back to the CLI read path below. */
   }
@@ -1343,7 +1346,12 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   // With --upsert, look up existing items so a matching bead id updates the
   // prior item instead of creating a duplicate. Built once, up front (also in
   // dry-run, so the preview reports create vs. update accurately).
-  const relationshipItems = opts.upsert || records.some(item => item.parent !== undefined) ? await readWorkspaceItems(pmRoot) : [];
+  // Parents and dependencies can also name items of the workspace.
+  const importing = records.filter(item => beadPassesFilter(item, opts.typeOverride, opts.filter));
+  const ownIds = new Set(importing.map(item => scalarString(item.id)));
+  const namesWorkspaceItem = opts.dryRun !== true && importing.some(item => extractBlockerIds(item).some(id => !ownIds.has(id)));
+  const relationshipItems = opts.upsert || namesWorkspaceItem || records.some(item => item.parent !== undefined)
+    ? await readWorkspaceItems(pmRoot) : [];
   const existingItems = opts.upsert ? relationshipItems : [];
   const existingIndex = opts.upsert
     ? buildBeadIndex(existingItems)
@@ -1647,9 +1655,13 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
     // last explicit edit, whereas an explicit empty parent cancels it.
     const relationshipEdits = new Map(touched.map(entry => [entry.pmId, entry]));
     const parentEdits = new Map(touched.filter(entry => typeof entry.bead.parent === "string").map(entry => [entry.pmId, entry]));
+    // Without --upsert, a dependency on an id of this file means the item created here.
+    // It never falls back to an older item, even if that creation failed.
+    const createdHere = new Map(touched.map(entry => [entry.beadId, entry.pmId]));
+    const blockerItem = (id: string) => (opts.upsert || !ownIds.has(id) ? beadToPm : createdHere).get(id);
     for (const entry of relationshipEdits.values()) {
       const resolvedBlockers = entry.blockers
-        .map((b) => ({ bead: b, pm: beadToPm.get(b) }))
+        .map((b) => ({ bead: b, pm: blockerItem(b) }))
         .filter((b) => {
           if (!b.pm) console.error(`  dep skipped: ${entry.pmId} blocked_by unknown bead ${b.bead}`);
           return Boolean(b.pm);
