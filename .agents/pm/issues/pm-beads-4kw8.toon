@@ -1,13 +1,28 @@
 id: pm-beads-4kw8
-title: Isolate malformed title aliases in existing Beads validation
+title: Report malformed rows by line instead of crashing
 description: "Synthetic reproduction: validateBeadsText on a row whose title is an object with a non-callable toString throws TypeError instead of returning a row-level validation issue. The new repair boundary validates title/name types and retains this as an isolated invalid_record gap; existing validate/import coercion behavior remains a separate follow-up. Align the existing producer and validator schema before changing compatibility."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-10-28T20:02:19.800Z"
-updated_at: "2026-10-28T20:04:12.782Z"
+updated_at: "2026-12-25T20:01:37.735Z"
+closed_at: "2026-12-25T19:52:19.687Z"
+completed_at: "2026-12-25T19:52:19.687Z"
 author: codex-agent
-files[1]{path,scope}:
+acceptance_criteria: A title that is neither text nor a number is an error on its line; no malformed field value stops an import halfway
+severity: medium
+repro_steps: "Run pm beads validate on a row with the title {\"toString\":1}"
+resolution: "Titles must be text or a number, and all field values are converted safely."
+expected_result: Malformed rows are reported by line.
+actual_result: "The new test reports four malformed titles by line and imports a row with malformed status, priority, assignee and labels. It fails without the fix."
+component: import
+comments[1]{created_at,author,text}:
+  "2026-12-25T20:01:37.735Z",claude-orchestrator,"A title of 0 counts as given, and a title of false is reported even if name is present."
+files[2]{path,scope}:
   index.ts,project
+  test/helper-truth-tables.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-name-pattern='malformed rows|blocks edge' test/helper-truth-tables.test.ts,project,600,claude-orchestrator,"2026-12-25T19:52:11.656Z",local_mutation,fix/import-row-shapes
+close_reason: "Fixed a crash of validate and import on malformed titles, which are now reported with their line. An object as title was imported as [object Object]. Malformed values in other fields no longer stop an import halfway."
 body: ""

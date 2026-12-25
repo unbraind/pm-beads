@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Refuse a blocks edge that the import would lose ([pm-beads-np1y](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-np1y.toon))
+- Report malformed rows by line instead of crashing ([pm-beads-4kw8](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-4kw8.toon))
 - Default imports drop dependencies on items that are already in the workspace ([pm-beads-default-import-workspace-deps](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-default-import-workspace-deps.toon))
 - Valid imports are refused when they depend on an item of a custom type ([pm-beads-custom-type-references](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-custom-type-references.toon))
 

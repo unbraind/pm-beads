@@ -1,13 +1,29 @@
 id: pm-beads-np1y
-title: Clarify blocks-only Beads dependency import semantics
+title: Refuse a blocks edge that the import would lose
 description: "The extractBlockerIds docstring claims blocks support, but the released extractor consumes only dependencies and blocked_by. A blocks-only record currently validates without creating its outgoing relationship. Repair packets explicitly mark this representation as an unsupported_blocks gap rather than inferring direction or silently claiming validity. Follow-up: define provider direction and add shared producer/import/validation coverage before changing existing semantics."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-10-28T19:47:38.015Z"
-updated_at: "2026-10-28T19:49:04.726Z"
+updated_at: "2026-12-25T20:11:17.707Z"
+closed_at: "2026-12-25T19:52:21.001Z"
+completed_at: "2026-12-25T19:52:21.001Z"
 author: codex-agent
-files[1]{path,scope}:
+acceptance_criteria: Validation and import refuse a blocks edge that the blocked row does not list; snapshots keep the field
+severity: medium
+repro_steps: "Import {\"id\":\"a\",\"title\":\"A\",\"blocks\":[\"b\"]} and {\"id\":\"b\",\"title\":\"B\"}"
+resolution: The import check compares blocks with the dependencies of the blocked rows.
+expected_result: No dependency is lost without notice.
+actual_result: "The new test covers missing, listed and empty blocks fields and rows without an id. It fails without the fix."
+component: import
+comments[2]{created_at,author,text}:
+  "2026-12-25T20:01:36.445Z",claude-orchestrator,"Every imported row of the blocked item must list the edge, because the last row wins in an upsert. Rows that a filter leaves out are not checked. Other errors in the file no longer hide the report."
+  "2026-12-25T20:11:17.696Z",claude-orchestrator,"For a filter only the blocked row counts, because an upsert replaces its dependencies. A lost edge no longer hides an unresolved parent. A status such as constructor maps to open."
+files[2]{path,scope}:
   index.ts,project
+  test/helper-truth-tables.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-name-pattern='malformed rows|blocks edge' test/helper-truth-tables.test.ts,project,600,claude-orchestrator,"2026-12-25T19:52:15.624Z",local_mutation,fix/import-row-shapes
+close_reason: Fixed imports that dropped a dependency without a word if only the blocking row named it in blocks. Validation and import now refuse such a file and name the row that must list the dependency.
 body: ""

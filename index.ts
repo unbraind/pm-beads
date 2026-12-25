@@ -262,7 +262,7 @@ export function resolveWorkspaceCheck(options: Record<string, unknown>): boolean
  */
 export function mapStatus(raw: unknown): string {
   if (raw === undefined || raw === null) return "open";
-  const s = String(raw).trim().toLowerCase();
+  const s = textOf(raw).trim().toLowerCase();
   if (!s) return "open";
   const map: Record<string, string> = {
     open: "open", todo: "open", new: "open",
@@ -272,7 +272,7 @@ export function mapStatus(raw: unknown): string {
     canceled: "canceled", cancelled: "canceled",
     draft: "draft",
   };
-  return map[s] ?? "open";
+  return Object.hasOwn(map, s) ? map[s] : "open";
 }
 
 /**
@@ -308,7 +308,7 @@ export function pmStatusToBeads(raw: string | undefined): string {
  */
 export function mapPriority(raw: number | string | undefined): string | undefined {
   if (raw === undefined || raw === null) return undefined;
-  const n = typeof raw === "number" ? raw : parseInt(String(raw), 10);
+  const n = typeof raw === "number" ? raw : parseInt(textOf(raw), 10);
   if (isNaN(n)) return undefined;
   return String(Math.min(4, Math.max(0, n)));
 }
@@ -360,8 +360,22 @@ export const KNOWN_BEADS_STATUSES = new Set<string>([
  */
 export function normalizeBeadKey(id: unknown): string | undefined {
   if (id === undefined || id === null) return undefined;
-  const t = String(id).trim();
+  const t = textOf(id).trim();
   return t.length ? t : undefined;
+}
+
+/**
+ * Turn any JSON value into text without throwing. `String` fails on an object with its own
+ * `toString` field and on arrays nested thousands of levels deep.
+ */
+function textOf(value: unknown): string {
+  try { return String(value); }
+  catch { return Object.prototype.toString.call(value); }
+}
+
+/** Read the title that a row gives, in either spelling and before its type is checked. */
+function givenTitle(item: BeadsItem): unknown {
+  return [item.title, item.name].find((value: unknown) => value !== undefined && value !== null && value !== "") ?? "";
 }
 
 /**
@@ -376,18 +390,21 @@ export function normalizeBeadKey(id: unknown): string | undefined {
  * usable title.
  *
  * @param item - The Beads record to read a title from.
- * @returns The trimmed title, or the empty string when both spellings are absent.
+ * @returns The trimmed title, or the empty string when both spellings are absent
+ * or the title is neither text nor a number.
  */
 export function beadTitle(item: BeadsItem): string {
-  return String(item.title || item.name || "").trim();
+  const title = givenTitle(item);
+  return typeof title === "string" || typeof title === "number" ? String(title).trim() : "";
 }
 
 /**
  * Flatten the many ways a Beads record can express blocker edges into one list.
  *
  * Reads `dependencies` (string or object form, honoring `depends_on_id` and the
- * `blocked_by`/`depends_on`/`blocks_me` kinds), `blocked_by`, and `blocks`,
- * returning the upstream bead ids that block this item, de-duplicated.
+ * `blocked_by`/`depends_on`/`blocks_me` kinds) and `blocked_by`, returning the
+ * upstream bead ids that block this item, de-duplicated. `blocks` names the
+ * opposite direction and is not read here; see {@link unlistedBlocks}.
  *
  * @param item - The Beads record to read edges from.
  * @returns The upstream blocker bead ids.
@@ -442,7 +459,7 @@ function beadLabels(item: BeadsItem): string[] {
 
 function scalarString(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
-  const value = String(raw).trim();
+  const value = textOf(raw).trim();
   return value ? value : undefined;
 }
 
@@ -694,10 +711,40 @@ export function detectDependencyCycles(adj: Map<string, string[]>): string[][] {
   return cycles;
 }
 
+/**
+ * Report `blocks` edges that the import would lose.
+ *
+ * The import stores an edge on the blocked item, from its `dependencies` or `blocked_by`.
+ * Every imported row of the blocked item must list the edge, because the options decide which row wins.
+ *
+ * @param rows - The parsed rows with their line numbers.
+ * @param imports - Tells whether the import writes a row.
+ * @returns One error for each edge that would be lost.
+ */
+function unlistedBlocks(rows: Array<{ line: number; item: BeadsItem }>, imports: (item: BeadsItem) => boolean): ValidationIssue[] {
+  const byId = new Map<string | undefined, BeadsItem[]>();
+  for (const { item } of rows) {
+    const id = normalizeBeadKey(item.id);
+    const same = byId.get(id) ?? [];
+    same.push(item);
+    byId.set(id, same);
+  }
+  // A row without an id that is not imported either names nothing that could be linked.
+  return rows.filter(({ item }) => imports(item) || normalizeBeadKey(item.id)).flatMap(({ line, item }) => {
+    const id = normalizeBeadKey(item.id);
+    const lost = (blocked: string | undefined) => blocked !== undefined &&
+      (byId.get(blocked)?.some(row => imports(row) && !(id && extractBlockerIds(row).includes(id))) ?? imports(item));
+    return [item.blocks].flat().map(normalizeBeadKey).filter(lost)
+      .map(blocked => ({ line, severity: "error" as const, code: "unsupported_blocks",
+        message: `"blocks" is not imported from this row; list ${id ? `"${id}"` : "its id"} in "blocked_by" of "${blocked}"` }));
+  });
+}
+
 export function validateBeadsText(
   text: string,
   file?: string,
   workspaceBeadIds?: Set<string>,
+  imports?: (item: BeadsItem) => boolean,
 ): ValidationReport {
   const issues: ValidationIssue[] = [];
   const lines = text.split("\n");
@@ -743,7 +790,9 @@ export function validateBeadsText(
   for (const { line, item } of parsed) {
     const title = beadTitle(item);
     if (!title) {
-      issues.push({ line, severity: "error", code: "missing_title", message: "missing required field: title" });
+      const wrongType = typeof givenTitle(item) !== "string";
+      issues.push({ line, severity: "error", code: "missing_title",
+        message: wrongType ? "title must be text or a number" : "missing required field: title" });
     }
     if (typeof item.status === "string" && item.status.trim() &&
         !KNOWN_BEADS_STATUSES.has(item.status.trim().toLowerCase())) {
@@ -802,6 +851,9 @@ export function validateBeadsText(
       message: `circular dependency: ${cycle.join(" → ")}`,
     });
   }
+
+  // Only an import loses these edges. Snapshots keep the field.
+  if (imports) issues.push(...unlistedBlocks(parsed, imports));
 
   const valid = !issues.some((iss) => iss.severity === "error");
   const report: ValidationReport = { records: parsed.length, valid, issues };
@@ -1194,7 +1246,12 @@ export async function readAndValidateBeads(filePath: string, pmRoot?: string): P
   return validateBeadsImportText(readFileOrThrow(absolutePath), pmRoot, absolutePath);
 }
 /** Validate one immutable source string for imports and previews, including the same parent and workspace rules. */
-export async function validateBeadsImportText(raw: string, pmRoot?: string, file?: string): Promise<ValidationReport> {
+export async function validateBeadsImportText(
+  raw: string,
+  pmRoot?: string,
+  file?: string,
+  imports: (item: BeadsItem) => boolean = () => true,
+): Promise<ValidationReport> {
 
   // Cross-check dependency edges against bead ids already in the workspace so
   // a reference that resolves at import time (a prior import) stays a warning,
@@ -1206,8 +1263,9 @@ export async function validateBeadsImportText(raw: string, pmRoot?: string, file
   // a valid file with a false `dangling_dependency`.
   const workspaceBeadIds = pmRoot ? await readWorkspaceBeadIds(pmRoot) : undefined;
 
-  const report = validateBeadsText(raw, file, workspaceBeadIds);
-  if (report.valid) {
+  const report = validateBeadsText(raw, file, workspaceBeadIds, imports);
+  // A lost edge says nothing about the parents, so both are reported together.
+  if (report.issues.every(issue => issue.severity !== "error" || issue.code === "unsupported_blocks")) {
     const rows = raw.split("\n").filter(line => line.trim()).map(line => JSON.parse(line) as BeadsItem);
     const parentIds = new Set(workspaceBeadIds);
     if (pmRoot && rows.some(row => row.parent !== undefined) && existsSync(pmRoot)) {
@@ -1292,6 +1350,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
     );
   }
 
+  const imports = (item: BeadsItem) => beadPassesFilter(item, opts.typeOverride, opts.filter);
   const dialectText = opts.dialect ? readFileOrThrow(filePath) : undefined;
   if (opts.dialect) assertBeadsDialectImportable(dialectText!, await readBeadsProducerContract(opts.dialect));
 
@@ -1301,7 +1360,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   // an import on a single command.
   if (opts.validateOnly) {
     const source = dialectText ?? readFileOrThrow(filePath);
-    const report = await validateBeadsImportText(source, pmRoot, resolve(filePath));
+    const report = await validateBeadsImportText(source, pmRoot, resolve(filePath), imports);
     if (report.valid && parseBeadsText(source).some(row => row.parent !== undefined)) {
       const records = parseBeadsText(source), items = await readWorkspaceItems(pmRoot, true);
       const existing = opts.upsert ? buildBeadIndex(items) : new Map<string, ExistingBeadItem>();
@@ -1328,7 +1387,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
   // Authoritative fail-fast gate: abort on structural errors before ANY write.
   const sourceText = dialectText ?? readFileOrThrow(filePath);
-  assertBeadsReportImportable(await validateBeadsImportText(sourceText, pmRoot, resolve(filePath)));
+  assertBeadsReportImportable(await validateBeadsImportText(sourceText, pmRoot, resolve(filePath), imports));
 
   const absolutePath = resolve(filePath);
   console.error(`Parsing Beads JSONL from: ${absolutePath}`);
@@ -1347,7 +1406,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   // prior item instead of creating a duplicate. Built once, up front (also in
   // dry-run, so the preview reports create vs. update accurately).
   // Parents and dependencies can also name items of the workspace.
-  const importing = records.filter(item => beadPassesFilter(item, opts.typeOverride, opts.filter));
+  const importing = records.filter(imports);
   const ownIds = new Set(importing.map(item => scalarString(item.id)));
   const namesWorkspaceItem = opts.dryRun !== true && importing.some(item => extractBlockerIds(item).some(id => !ownIds.has(id)));
   const relationshipItems = opts.upsert || namesWorkspaceItem || records.some(item => item.parent !== undefined)
@@ -2148,7 +2207,7 @@ export function normalizeDiffField(bead: BeadsItem, field: DiffField): string {
     case "assignee":
       return beadAssignee(bead) ?? "";
     case "parent":
-      return String(bead.parent ?? "").trim();
+      return textOf(bead.parent ?? "").trim();
     case "deadline":
       return beadDeadline(bead) ?? "";
     case "dependencies": {
