@@ -209,7 +209,7 @@ test("upsert update omits an unchanged status, routes closed through pm close, a
     assert.ok(closeCalls[0].includes("--completed-at"), "source completion time is carried");
     const firstUpdate = s.logLines().find((argv) => argv.includes("update") && argv.includes("pm-existing-1"))!;
     assert.ok(!firstUpdate.includes("--status"), "unchanged status is omitted");
-    assert.ok(s.logLines().some((argv) => argv.includes("--replace-deps")), "upsert replaces deps atomically");
+    assert.equal(s.logLines().filter((argv) => argv.includes("--dep")).length, 1, "one update sets all links");
     assert.ok(s.logLines().some((a) => a.some((x) => x.startsWith('id="pm-existing-1",'))), "edge resolves to existing item id");
   } finally {
     await ext.deactivate();
@@ -415,13 +415,13 @@ test("a failed dependency replace on an upserted item degrades to a warning", as
   try {
     const file = writeImportRows(s, [
       // The workspace-matched bead (bd-1 via the marker) carries edges itself,
-      // so its UPSERT path takes the failing --replace-deps call.
+      // so its UPSERT path takes the failing dependency update.
       { id: "bd-1", title: "Existing", dependencies: ["bd-3"] },
       { id: "bd-3", title: "Fresh anchor" },
     ]);
     const result = await importFromStub(ext, s, file, { upsert: true });
-    // bd-1 is upserted WITH edges → the --replace-deps call fails → warning.
-    assert.ok(s.logLines().some((argv) => argv.includes("--replace-deps")));
+    // bd-1 is upserted WITH edges → the dependency update fails → warning.
+    assert.ok(s.logLines().some((argv) => argv.includes("--dep")));
     assert.equal(result.dependencies ?? 0, 0);
   } finally {
     await ext.deactivate();

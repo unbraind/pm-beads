@@ -282,6 +282,7 @@ test("pmItemToBead carries optional fields and translates dependencies back to b
       dependencies: [
         { id: "pm-upstream", kind: "blocked_by" },
         { id: "pm-other", kind: "related" },
+        { id: "pm-goal", kind: "implements" },
         { id: "pm-nokind" },
       ],
       parent: "pm-unmapped-parent",
@@ -294,10 +295,12 @@ test("pmItemToBead carries optional fields and translates dependencies back to b
     true,
   );
   assert.deepEqual(bead.dependencies, [
+    { issue_id: "pm-1", depends_on_id: "pm-unmapped-parent", type: "parent-child" },
     { issue_id: "pm-1", depends_on_id: "bd-up", type: "blocks" },
+    { issue_id: "pm-1", depends_on_id: "pm-other", type: "related" },
     { issue_id: "pm-1", depends_on_id: "pm-nokind", type: "blocks" },
   ],
-    "blocked_by edges translate (missing kind defaults to blocked_by); other kinds are dropped");
+    "edges translate with their type (missing kind defaults to blocked_by); kinds that Beads does not have are dropped");
   assert.equal(bead.priority, undefined, "a null priority is omitted");
   assert.equal(bead.parent, "pm-unmapped-parent", "unmapped parents keep their pm id");
   assert.equal(bead.sprint, "S9");

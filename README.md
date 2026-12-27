@@ -85,7 +85,7 @@ pm beads import data.jsonl --no-preserve-timestamps
 | `--merge-strategy <strategy>` | string | How `--upsert` handles a duplicate bead id: `update` (default) \| `skip` \| `fail` |
 | `--batch-size <n>` | number | Process the create/update pass in batches of n records (progress reporting) |
 | `--filter <expr>` | string | Combined row filter, e.g. `type:Bug,Feature;status:open,in_progress` (merged with `--filter-status`/`--filter-type`) |
-| `--no-preserve-ids` | boolean | Do not persist the original Beads id (default: preserve) |
+| `--no-preserve-ids` | boolean | Do not persist the original Beads id (default: preserve). Without ids, rows of the file are not linked with each other |
 | `--no-preserve-timestamps` | boolean | Suppress the unsupported source timestamp preservation pass |
 | `--type <type>` | string | Override item type for all imported items |
 | `--priority <n>` | number | Override priority (0–4) for all items |
@@ -147,8 +147,8 @@ The importer never patches item files or re-anchors history.
 
 Re-importing the same Beads file with `--upsert` updates the previously imported
 items instead of creating duplicates. Matching is keyed on the original Beads
-`id`, stored in the registered `bead_id` metadata field with its original case. On upsert, dependency edges are replaced atomically
-(`--replace-deps`) so repeated imports never accumulate duplicate edges, and a
+`id`, stored in the registered `bead_id` metadata field with its original case. On upsert, one update makes the
+blockers those of the file, so repeated imports never accumulate duplicate edges, and a
 status that is already terminal (e.g. `closed`) is not re-sent (which would
 otherwise demand `--force`). Items imported with `--no-preserve-ids` have no
 stable key, so `--upsert` rejects that combination.
@@ -206,6 +206,8 @@ pm beads validate items.jsonl --no-workspace  # file-only dangling check
 | missing `title` | error | nonzero |
 | dangling dependency reference (not in file or workspace) | error | nonzero |
 | cross-workspace dependency (in workspace, not in file) | warning | none |
+| dependency of a type without a counterpart in pm | warning | none |
+| related or discovered-from link to an unknown id | warning | none |
 | unknown status | warning | none |
 | duplicate id | warning | none |
 
@@ -337,11 +339,28 @@ and removes only the historical envelope. History uses `--author`, then `PM_AUTH
 then `pm-beads`. Legacy upserts are skipped until explicit migration; they never
 implicitly migrate an old identity. Reconciliation apply requires migration and
 a fresh preview before replacing a legacy description. Present metadata, including an invalid or
-empty value, always disables the legacy fallback. Beads
-`dependencies` / `blocked_by` edges are mapped to pm `blocked_by` dependencies on
-import and translated back to current Beads `dependencies`
-(`issue_id` / `depends_on_id`, `type: "blocks"`) on export, with upstream ids
-resolved to their original Beads ids.
+empty value, always disables the legacy fallback.
+
+### Dependencies, parents and other links
+
+Beads keeps everything that connects two issues in `dependencies`. The type of a row
+decides what it becomes in pm:
+
+| Type in Beads | In pm |
+|---|---|
+| `blocks`, `conditional-blocks`, `waits-for`, or no type | `blocked_by` dependency |
+| `parent-child` | parent; the field `parent` wins if a row has both |
+| `related`, `relates-to` | `related` link |
+| `discovered-from` | `discovered_from` link |
+| any other type, such as `duplicates` | not imported; validation names it (`unsupported_link`) |
+
+Only the first group keeps work from starting, in Beads as in pm. `blocked_by` in a row of
+its own is a blocker too. The export writes the same types (`issue_id` / `depends_on_id`),
+with upstream ids translated back to native bead ids. With `--upsert`, the blockers become
+those of the file; other links are added, and those that only pm knows stay.
+
+Versions before this one read every row as a blocker, whatever its type. Import the file
+again with `--upsert` to repair such items.
 
 ## JSONL Format
 
@@ -451,8 +470,9 @@ to `feature`). Deadlines are compared and saved as canonical ISO timestamps;
 Legacy base values are normalized for comparison without resetting their revision;
 the next successful apply persists canonical values.
 
-Only `blocked_by` dependency edges belong to the Beads dependency field. Other
-relationship kinds and their recorded provenance stay local, including when an
+Only `blocked_by` dependency edges belong to the Beads dependency field of a snapshot.
+Reconcile and transfer carry blockers and parents, not `related` or `discovered-from`
+rows. Other relationship kinds and their recorded provenance stay local, including when an
 incoming snapshot clears every Beads blocker.
 
 For SDK callers, canonical `SnapshotRecord.fields.tags` and `.dependencies` must

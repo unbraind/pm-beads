@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Every dependency of a Beads export becomes a blocker ([pm-beads-dependency-types](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-dependency-types.toon))
+
 ## 2026.12.27 - 2026-12-27
 
 ### Dependencies

@@ -1,0 +1,27 @@
+id: pm-beads-dependency-types
+title: Every dependency of a Beads export becomes a blocker
+description: "The import read each row of dependencies with depends_on_id as a blocker and ignored its type. bd export writes parent-child, related and discovered-from rows in the same list. So each part of an epic was blocked by the epic, the hierarchy was lost, and an epic that waits for its part was refused as a circular dependency. In the public export of Beads 0.40.0 (679 rows), 230 of 428 blockers were wrong and none of 194 parents was set. The export dropped related and discovered_from links."
+type: Issue
+status: closed
+priority: 0
+tags[2]: dependencies,import
+created_at: "2026-12-27T22:28:56.809Z"
+updated_at: "2026-12-27T22:29:04.748Z"
+closed_at: "2026-12-27T22:29:03.843Z"
+completed_at: "2026-12-27T22:29:03.843Z"
+author: claude-orchestrator
+acceptance_criteria: Only the types that keep work from starting in Beads become blockers; parent-child sets the parent; related and discovered-from survive both ways; other types are named; --upsert repairs items of earlier imports and keeps links that only pm knows
+repro_steps: Import a bd export with an epic and its parts and run pm next
+resolution: "links.ts maps the types of Beads to blockers, the parent and two loose links; import, export, validation, forecast and repair use it"
+expected_result: The same work can start in pm as in Beads
+actual_result: "Tests with an export as bd writes it, and the public export of Beads 0.40.0: 198 blockers, 194 parents, 32 discovered_from links"
+files[3]{path,scope}:
+  index.ts,project
+  links.ts,project
+  test/links.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/links.test.ts,project,claude-orchestrator,"2026-12-27T22:29:02.849Z",local_mutation,fix/dependency-types
+docs[1]{path,scope}:
+  README.md,project
+close_reason: The type of a row decides what it becomes
+body: ""

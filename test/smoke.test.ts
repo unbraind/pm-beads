@@ -617,7 +617,10 @@ test("pmItemToBead preserves bead id and translates dependency edges", () => {
   assert.strictEqual(bead.sprint, "S17");
   assert.strictEqual(bead.release, "2026.7");
   assert.strictEqual(bead.issue_type, "task");
-  assert.deepStrictEqual(bead.dependencies, [{ issue_id: "bd-down", depends_on_id: "bd-up", type: "blocks" }]);
+  assert.deepStrictEqual(bead.dependencies, [
+    { issue_id: "bd-down", depends_on_id: "bd-parent", type: "parent-child" },
+    { issue_id: "bd-down", depends_on_id: "bd-up", type: "blocks" },
+  ]);
 });
 
 test("pmItemToBead emits current bd labels and owner fields", () => {
