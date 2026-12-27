@@ -6,18 +6,18 @@ status: closed
 priority: 2
 tags[3]: "gh:unbraind/pm-beads#172","github_author:github-actions[bot]",release-failure
 created_at: "2026-10-25T09:36:23Z"
-updated_at: "2026-11-03T10:24:23.811Z"
+updated_at: "2026-12-27T08:52:53.496Z"
 closed_at: "2026-10-25T23:08:38Z"
 completed_at: "2026-10-25T23:08:38Z"
 author: pm-github
-release: v2026.10.26
+release: v2026.10.27
 close_reason: "Closed on GitHub as completed on 2026-10-25T23:08:38Z"
 github_close_reason: "Closed on GitHub as completed on 2026-10-25T23:08:38Z"
 github_closed_at: "2026-10-25T23:08:38Z"
 github_created_at: "2026-10-25T09:36:23Z"
 github_link_only: false
 github_number: 172
-github_release: v2026.10.26
+github_release: v2026.10.27
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-10-25T23:08:38Z"
