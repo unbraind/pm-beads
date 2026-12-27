@@ -147,8 +147,9 @@ function parse(text: string, limits: BeadsRepairLimits): Parsed {
   const edges: BeadsRepairEdge[] = [];
   let edgeCount = 0;
   for (const row of rows) {
-    const parent = readLinks(row.item).find(link => link.kind === "parent")?.id;
-    if (parent !== undefined && !byId.has(parent)) gaps.push({ line: row.line, code: "unresolved_dependency", id: row.id, target: parent });
+    // The field wins over a row, as in the import, which checks it itself.
+    const parent = row.item.parent ?? readLinks(row.item).find(link => link.kind === "parent")?.id;
+    if (parent !== row.item.parent && parent !== undefined && !byId.has(parent)) gaps.push({ line: row.line, code: "unresolved_dependency", id: row.id, target: parent });
     for (const blocker of extractBlockerIds(row.item)) {
       if (++edgeCount > limits.maxEdges) refuse("input_budget", "Narrow dependencies or raise maxEdges within its ceiling.");
       const target = byId.get(blocker);

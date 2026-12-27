@@ -34,9 +34,14 @@ function normalized(type: string): string {
   return type.toLowerCase().replace(/-/g, "_");
 }
 
+/** The type that counts for a row. Current rows use `type`, those with `id` instead of `depends_on_id` use `kind`. */
+function rowType(row: Exclude<DependencyRow, string>): string | undefined {
+  return word(row.depends_on_id) ? word(row.type) ?? word(row.kind) : word(row.kind) ?? word(row.type);
+}
+
 /** The type of a row when pm has no kind for it, as the file writes it. */
 export function unsupportedType(row: DependencyRow): string | undefined {
-  const type = row && typeof row === "object" ? word(row.type) ?? word(row.kind) : undefined;
+  const type = row && typeof row === "object" ? rowType(row) : undefined;
   return type === undefined || KINDS.has(normalized(type)) ? undefined : type;
 }
 
@@ -53,7 +58,7 @@ export function readLink(row: DependencyRow): BeadsLink | undefined {
   }
   const target = word(row.depends_on_id);
   const id = target ?? word(row.id);
-  const type = normalized(target ? word(row.type) ?? word(row.kind) ?? "blocks" : word(row.kind) ?? word(row.type) ?? "blocked_by");
+  const type = normalized(rowType(row) ?? "blocked_by");
   const kind = KINDS.get(type);
   return id === undefined || kind === undefined || (!target && type === "blocks") ? undefined : { id, kind };
 }

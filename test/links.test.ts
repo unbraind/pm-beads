@@ -87,7 +87,7 @@ test("the check accepts an epic that waits for its part and names types that get
 
 test("each row of an id adds its loose links, and the last one decides about blockers", async (t) => {
   const { load, links } = await tracker(t);
-  await load([...EXPORT, { ...EXPORT[1], dependencies: [row("bd-2", "bd-1", "blocks")] }].filter(({ id }) => id !== "bd-1").concat([{ ...EXPORT[0], dependencies: [] }]), { upsert: true });
+  await load([...EXPORT, EXPORT[1], { ...EXPORT[1], dependencies: [row("bd-2", "bd-1", "blocks")] }].filter(({ id }) => id !== "bd-1").concat([{ ...EXPORT[0], dependencies: [] }]), { upsert: true });
   assert.deepEqual((await links())["Sign in"], ["First release", "blocked_by First release, related Broken link"]);
 });
 
@@ -95,6 +95,7 @@ test("without ids, the rows of a file are imported without links", async (t) => 
   const { load, links } = await tracker(t);
   const result = await load(EXPORT, { "no-preserve-ids": true });
   assert.deepEqual([result.imported, result.dependencies, result.parents], [4, 0, 0]);
+  assert.equal((await load(EXPORT, { "no-preserve-ids": true, "validate-only": true })).valid, true, "the check agrees");
   assert.deepEqual(Object.values(await links()), EXPORT.map(() => ["", ""]));
 });
 
@@ -103,22 +104,31 @@ test("the comparison sees loose links and their type", () => {
   assert.deepEqual([change("discovered-from"), change("related"), change()], [[], [{ id: "bd-4", fields: ["dependencies"] }], [{ id: "bd-4", fields: ["dependencies"] }]]);
 });
 
+test("the comparison tells a blocker from a loose link, whatever its id looks like", () => {
+  const change = (type: string, id: string) => ({ ...EXPORT[2], dependencies: [row("bd-3", id, type)] });
+  assert.equal(diffBeads([change("blocks", "related bd-2")], [change("related", "bd-2")]).changed.length, 1);
+});
+
 test("missing targets are named: a warning for a link, a gap in the repair for a parent", () => {
   const text = lines([{ ...EXPORT[2], dependencies: [row("bd-3", "bd-8", "related"), { type: "blocks" }] }]);
   assert.deepEqual(validateBeadsText(text).issues, [{ line: 1, severity: "warning", code: "dangling_link", message: 'the link to unknown bead id "bd-8" is not imported' }]);
   assert.deepEqual(validateBeadsText(text, undefined, new Set(["bd-8"])).issues, []);
   const { gaps } = explainBeadsDependencies(lines([{ ...EXPORT[2], dependencies: [row("bd-3", "bd-9", "parent-child")] }]));
   assert.deepEqual(gaps, [{ line: 1, code: "unresolved_dependency", id: "bd-3", target: "bd-9" }]);
+  assert.deepEqual(explainBeadsDependencies(lines([{ ...EXPORT[2], parent: "", dependencies: [row("bd-3", "bd-9", "parent-child")] }])).gaps, [], "the field wins over the row");
 });
 
 test("a field for the parent wins over a row, and an empty one still clears it", () => {
   const parents = parseBeadsText(lines([{ ...EXPORT[1], parent: "bd-9" }, { ...EXPORT[1], parent: "" }, EXPORT[1], EXPORT[2]])).map(({ parent }) => parent);
   assert.deepEqual(parents, ["bd-9", "", "bd-1", undefined]);
+  assert.deepEqual(parseBeadsText("null\n3"), [null, 3], "lines that are no records are left to the check");
 });
 
 test("older forms of a row keep their meaning", () => {
   assert.deepEqual(extractBlockerIds({ dependencies: ["a", { id: "b" }, { id: "c", kind: "depends_on" }, { depends_on_id: "d" }, { depends_on_id: "e", type: "waits-for" }], blocked_by: "f" }), ["a", "b", "c", "d", "e", "f"]);
   assert.equal(readLink({ id: "a", kind: "blocks" }), undefined, "this row says that the record blocks another one");
   assert.deepEqual(readLink({ id: "a", kind: "related_to" }), { id: "a", kind: "related" });
+  assert.deepEqual(readLink({ id: "a", kind: "related", type: "tracks" }), { id: "a", kind: "related" }, "here, the kind counts");
+  assert.deepEqual(validateBeadsText(lines([{ id: "a", title: "A" }, { id: "b", title: "B", dependencies: [{ id: "a", kind: "related", type: "tracks" }] }])).issues, []);
   for (const empty of [" ", {}, { type: "blocks" }, null]) assert.equal(readLink(empty as string), undefined);
 });

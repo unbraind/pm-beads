@@ -1363,8 +1363,9 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   if (opts.validateOnly) {
     const source = dialectText ?? readFileOrThrow(filePath);
     const report = await validateBeadsImportText(source, pmRoot, resolve(filePath), imports);
-    if (report.valid && parseBeadsText(source).some(row => row.parent !== undefined)) {
-      const records = parseBeadsText(source), items = await readWorkspaceItems(pmRoot, true);
+    const records = parseBeadsText(source, opts.preserveIds);
+    if (report.valid && records.some(row => row.parent !== undefined)) {
+      const items = await readWorkspaceItems(pmRoot, true);
       const existing = opts.upsert ? buildBeadIndex(items) : new Map<string, ExistingBeadItem>();
       const legacy = new Set(items.filter(item => item.bead_id === undefined && legacyBeadIdentity(item.description)).map(item => item.id));
       try { assertImportParentGraph(records, items, existing, legacy, opts); }
@@ -2229,7 +2230,8 @@ export function normalizeDiffField(bead: BeadsItem, field: DiffField): string {
       // Reuses the same edge-normalizer the importer/validator use, so the many
       // Beads edge spellings collapse to one canonical form.
       return [...[...new Set(extractBlockerIds(bead))].sort(compareBeadsIdentities),
-        ...readLooseLinks(bead).map(({ kind, id }) => `${kind}:${id}`).sort(compareBeadsIdentities)].join(",");
+        // An id has no spaces at its ends, so no blocker can look like a loose link.
+        ...readLooseLinks(bead).map(({ kind, id }) => ` ${kind} ${id}`).sort(compareBeadsIdentities)].join(",");
     }
     default: {
       const exhaustive: never = field;
