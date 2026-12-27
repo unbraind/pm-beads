@@ -40,7 +40,7 @@ export * from "./outgoing.ts";
 import { registerReconcileCommands } from "./reconcile.ts";
 export * from "./reconcile.ts";
 import { BEADS_NATIVE_FIELDS, registerSidecarCommands } from "./sidecar.ts";
-import { TEXT_FIELDS, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, type Remark } from "./texts.ts";
+import { TEXT_FIELDS, afterImport, deletedIds, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, withoutLinksTo, type Remark } from "./texts.ts";
 export * from "./sidecar.ts";
 import { registerTransferCommands } from "./transfer.ts";
 export * from "./transfer.ts";
@@ -50,7 +50,7 @@ import { registerForecastCommands, assertBeadsDialectImportable, readBeadsProduc
 export * from "./forecast.ts";
 import { registerRepairCommands } from "./repair.ts";
 export * from "./repair.ts";
-import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, suppressHostOutput, listAllItemMetadata, readSettings, resolveItemTypeRegistry, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
+import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, resolveTypeSynonym, suppressHostOutput, listAllItemMetadata, readSettings, resolveItemTypeRegistry, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
 import { beadsMutationAuthor, sourceDependency } from "./mutation.ts";
 import { legacyBeadIdentity, reportLegacyBeadIdentities, registerIdentityMigrationCommand } from "./identity.ts";
 // Top-level SDK runtime import. This fleet once believed extensions could not
@@ -598,7 +598,7 @@ export function pmItemPassesFilter(item: PmItem, filter: RowFilter): boolean {
     if (!filter.statuses.has(status)) return false;
   }
   if (filter.types) {
-    const type = (item.type || "Task").toLowerCase();
+    const type = (typeFromTags(item.tags ?? []).type ?? (item.type || "Task")).toLowerCase();
     if (!filter.types.has(type)) return false;
   }
   return true;
@@ -725,10 +725,10 @@ function unlistedBlocks(rows: Array<{ line: number; item: BeadsItem }>, imports:
     same.push(item);
     byId.set(id, same);
   }
-  // A row without an id that is not imported either names nothing that could be linked. Deleted issues have no links.
-  return rows.filter(({ item }) => !isDeleted(item) && (imports(item) || normalizeBeadKey(item.id))).flatMap(({ line, item }) => {
+  // A row without an id that is not imported either names nothing that could be linked.
+  return rows.filter(({ item }) => imports(item) || normalizeBeadKey(item.id)).flatMap(({ line, item }) => {
     const id = normalizeBeadKey(item.id);
-    const lost = (blocked: string | undefined) => blocked !== undefined && !byId.get(blocked)?.some(isDeleted) &&
+    const lost = (blocked: string | undefined) => blocked !== undefined &&
       (byId.get(blocked)?.some(row => imports(row) && !(id && extractBlockerIds(row).includes(id))) ?? imports(item));
     return [item.blocks].flat().map(normalizeBeadKey).filter(lost)
       .map(blocked => ({ line, severity: "error" as const, code: "unsupported_blocks",
@@ -744,7 +744,7 @@ export function validateBeadsText(
 ): ValidationReport {
   const issues: ValidationIssue[] = [];
   const lines = text.split("\n");
-  const parsed: Array<{ line: number; item: BeadsItem }> = [];
+  const everyRow: Array<{ line: number; item: BeadsItem }> = [];
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
@@ -760,8 +760,12 @@ export function validateBeadsText(
       issues.push({ line: i + 1, severity: "error", code: "not_object", message: "line is not a JSON object" });
       continue;
     }
-    parsed.push({ line: i + 1, item: obj as BeadsItem });
+    everyRow.push({ line: i + 1, item: obj as BeadsItem });
   }
+
+  // A deleted issue has no title rule, no links and no part in a circle.
+  const gone = deletedIds(everyRow.map(({ item }) => item));
+  const parsed = everyRow.filter(({ item }) => !isDeleted(item)).map(({ line, item }) => ({ line, item: withoutLinksTo(gone, item) }));
 
   // Collect known ids for dangling-reference detection.
   const knownIds = new Set<string>();
@@ -863,7 +867,7 @@ export function validateBeadsText(
   if (imports) issues.push(...unlistedBlocks(parsed, imports));
 
   const valid = !issues.some((iss) => iss.severity === "error");
-  const report: ValidationReport = { records: parsed.length, valid, issues };
+  const report: ValidationReport = { records: everyRow.length, valid, issues };
   if (file) report.file = file;
   return report;
 }
@@ -1278,11 +1282,12 @@ export async function validateBeadsImportText(
   // A lost edge says nothing about the parents, so both are reported together.
   if (report.issues.every(issue => issue.severity !== "error" || issue.code === "unsupported_blocks")) {
     const rows = raw.split("\n").filter(line => line.trim()).map(line => withParent(JSON.parse(line) as BeadsItem));
+    const live = withoutDeleted(rows);
     const parentIds = new Set(workspaceBeadIds);
-    if (pmRoot && rows.some(row => row.parent !== undefined) && existsSync(pmRoot)) {
+    if (pmRoot && live.some(row => row.parent !== undefined) && existsSync(pmRoot)) {
       for (const item of await readWorkspaceItems(pmRoot, true)) parentIds.add(item.id!);
     }
-    try { assertBeadsParentGraph(rows, parentIds); }
+    try { assertBeadsParentGraph(live, parentIds); }
     catch (error) {
       report.valid = false; report.issues.push({ line: 0, severity: "error", ...beadsParentRefusalIssue(error) });
     }
@@ -1612,6 +1617,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
       try {
         let pmId: string;
+        let written = tags ?? "[]";
         if (existingPmId) {
           // UPSERT: update the matched item in place.
           const updArgs = [
@@ -1633,9 +1639,13 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             updArgs.push("--status", status);
           }
           if (priority) updArgs.push("--priority", priority);
-          if (tags) updArgs.push("--tags", tags); // --tags replaces; idempotent re-import
+          // Without labels in the row, the item keeps its tags, except for the one that names a type: the row names it now.
+          const before = itemsBefore.get(existingPmId), marked = typeFromTags(before?.tags ?? []);
+          const tagsNow = tags ?? (marked.type ? JSON.stringify(marked.labels) : undefined);
+          if (tagsNow) updArgs.push("--tags", tagsNow); // --tags replaces; idempotent re-import
+          written = tagsNow ?? JSON.stringify(before?.tags ?? []);
           appendPlanningArgs(updArgs, item, true);
-          updArgs.push(...textArgs(item, itemsBefore.get(existingPmId)));
+          updArgs.push(...textArgs(item, before));
           // A matched upsert necessarily has the normalized source id used by the index.
           updArgs.push("--bead-id", beadId!);
           let result = await mutateImportedItem(updArgs, pmRoot, description, opts.author);
@@ -1651,9 +1661,13 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             console.error(
               `  note: pm update rejected type "${type}" for ${existingPmId}; retrying without --type (existing type preserved)`,
             );
-            // The tag keeps the name that the item type cannot; --tags would remove it.
-            const tagFlag = retryArgs.indexOf("--tags");
-            if (tagFlag >= 0 && itemsBefore.get(existingPmId)?.tags?.includes(typeTag(type))) retryArgs[tagFlag + 1] = tagsWithType(retryArgs[tagFlag + 1], type);
+            // The tag keeps a name that pm knows no item type for.
+            if (!opts.typeOverride && !resolveTypeSynonym(type)) {
+              written = tagsWithType(tagsNow ?? JSON.stringify(before?.tags ?? []), type);
+              const tagFlag = retryArgs.indexOf("--tags");
+              if (tagFlag >= 0) retryArgs[tagFlag + 1] = written;
+              else retryArgs.push("--tags", written);
+            }
             result = await mutateImportedItem(retryArgs, pmRoot, description, opts.author);
           }
           if (result.status !== 0) {
@@ -1702,7 +1716,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             console.error(`  note: the workspace has no type "${type}"; imported "${title}" as a Task with the tag ${typeTag(type)}`);
             spawnArgs[spawnArgs.indexOf("--type") + 1] = "Task";
             const tagFlag = spawnArgs.indexOf("--tags");
-            spawnArgs[tagFlag + 1] = tagsWithType(spawnArgs[tagFlag + 1], type);
+            written = spawnArgs[tagFlag + 1] = tagsWithType(spawnArgs[tagFlag + 1], type);
             result = await mutateImportedItem(spawnArgs, pmRoot, description, opts.author);
           }
           if (result.status !== 0) {
@@ -1719,6 +1733,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           imported++;
         }
         if (beadId) beadToPm.set(beadId, pmId);
+        itemsBefore.set(pmId, afterImport(item, itemsBefore.get(pmId), pmId, written));
         touched.push({ beadId, pmId, upserted: Boolean(existingPmId), bead: item,
           links: [...blockers.map(id => ({ id, kind: "blocked_by" as const })), ...readLooseLinks(item)] });
       } catch (err: unknown) {
@@ -2364,7 +2379,7 @@ function parseBeadsFileForDiff(filePath: string): BeadsItem[] {
     }
     beads.push(obj as BeadsItem);
   }
-  return beads;
+  return withoutDeleted(beads);
 }
 
 interface DiffOptions {

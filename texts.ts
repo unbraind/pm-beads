@@ -28,26 +28,42 @@ function joinedNotes(notes: readonly Remark[] | undefined): string {
   return (notes ?? []).map((note) => note.text).join("\n\n");
 }
 
+/** The remarks of a record that an item does not have yet. The same words of another person are another comment. */
+function newRemarks(item: BeadsItem, before: PmItem | undefined): { notes: Remark[]; comments: Remark[] } {
+  const said = text(item.notes), known = before?.notes ?? [];
+  const notes = said && joinedNotes(known) !== said && !known.some((note) => note.text === said) ? [{ text: said }] : [];
+  const comments: Remark[] = [];
+  for (const comment of Array.isArray(item.comments) ? item.comments as (Partial<Remark> | null)[] : []) {
+    const words = text(comment?.text), author = text(comment?.author), at = Date.parse(String(comment?.created_at));
+    const same = (other: Remark) => other.text === words && (author === undefined || other.author === author);
+    if (!words || [...before?.comments ?? [], ...comments].some(same)) continue;
+    comments.push({ author, created_at: Number.isNaN(at) ? undefined : new Date(at).toISOString(), text: words });
+  }
+  return { notes, comments };
+}
+
 /**
  * Arguments for `pm create` and `pm update` that carry the texts of a record. The design becomes the body of the item.
  *
  * @param item - The record.
- * @param before - The item that an update changes. Remarks that it has already are not added again.
+ * @param before - The item that an update changes. An empty text in the record clears the one of the item.
  */
 export function textArgs(item: BeadsItem, before?: PmItem): string[] {
   const args: string[] = [];
-  const criteria = text(item.acceptance_criteria), design = text(item.design), notes = text(item.notes);
+  const criteria = text(item.acceptance_criteria), design = text(item.design), { notes, comments } = newRemarks(item, before);
   if (criteria) args.push("--acceptance-criteria", criteria);
+  else if (item.acceptance_criteria !== undefined && before?.acceptance_criteria) args.push("--unset", "acceptance-criteria");
   if (Number.isSafeInteger(item.estimated_minutes) && Number(item.estimated_minutes) >= 0) args.push("--estimated-minutes", String(item.estimated_minutes));
-  if (design) args.push("--body", design);
-  if (notes && joinedNotes(before?.notes) !== notes && !before?.notes?.some((note) => note.text === notes)) args.push("--note", seed({ text: notes }));
-  for (const comment of Array.isArray(item.comments) ? item.comments as (Partial<Remark> | null)[] : []) {
-    const said = text(comment?.text);
-    if (!said || before?.comments?.some((known) => known.text === said)) continue;
-    const at = Date.parse(String(comment?.created_at));
-    args.push("--comment", seed({ author: text(comment?.author), created_at: Number.isNaN(at) ? undefined : new Date(at).toISOString(), text: said }));
-  }
+  if (design || (item.design !== undefined && before?.body)) args.push("--body", design ?? "");
+  for (const note of notes) args.push("--note", seed(note));
+  for (const comment of comments) args.push("--comment", seed(comment));
   return args;
+}
+
+/** What an item looks like for the next row of the same file, once `item` is written to it. */
+export function afterImport(item: BeadsItem, before: PmItem | undefined, id: string, tags: string): PmItem {
+  const { notes, comments } = newRemarks(item, before);
+  return { ...before, id, tags: tagList(tags), notes: [...before?.notes ?? [], ...notes], comments: [...before?.comments ?? [], ...comments] };
 }
 
 /** The fields of a record for the texts of an item, the other way round. */
@@ -62,10 +78,14 @@ export function textFields(item: PmItem, id: string | undefined): Partial<BeadsI
   };
 }
 
-/** Add the tag for a type that the workspace does not have. */
+/** Read the value of `--tags` in both of its forms. */
+function tagList(tags: string): string[] {
+  return tags.trim().startsWith("[") ? JSON.parse(tags) as string[] : tags.split(",");
+}
+
+/** Name a type that the workspace does not have among the tags, in place of an earlier one. */
 export function tagsWithType(tags: string, type: string): string {
-  const list = tags.trim().startsWith("[") ? JSON.parse(tags) as string[] : tags.split(",");
-  return JSON.stringify([...list, typeTag(type)]);
+  return JSON.stringify([...typeFromTags(tagList(tags)).labels, typeTag(type)]);
 }
 
 /** Take the tag for a type out of the labels again. */
@@ -79,19 +99,28 @@ export function isDeleted(item: BeadsItem): boolean {
   return typeof item?.status === "string" && item.status.trim().toLowerCase() === "tombstone";
 }
 
-/** Leave out the rows of deleted issues, and with them every link to one: what is gone blocks nothing and has no parts. */
-export function withoutDeleted<T extends BeadsItem>(rows: T[]): T[] {
-  const gone = new Set(rows.filter(isDeleted).map((row) => String(row.id).trim()));
-  if (gone.size === 0) return rows;
+/** The ids of the deleted issues in a file. */
+export function deletedIds(rows: readonly BeadsItem[]): Set<string> {
+  return new Set(rows.filter(isDeleted).map((row) => String(row.id).trim()));
+}
+
+/** Take every link to a deleted issue out of a record: what is gone blocks nothing and has no parts. */
+export function withoutLinksTo<T extends BeadsItem>(gone: ReadonlySet<string>, row: T): T {
+  if (gone.size === 0) return row;
   const stays = (value: unknown) => !gone.has(String(value).trim());
-  return rows.filter((row) => !isDeleted(row)).map((row) => {
-    const kept: T = { ...row };
-    if (kept.parent !== undefined && !stays(kept.parent)) delete kept.parent;
-    if (Array.isArray(kept.dependencies)) kept.dependencies = kept.dependencies.filter((entry) => stays(readLink(entry)?.id));
-    if (kept.blocked_by !== undefined) kept.blocked_by = [kept.blocked_by].flat().filter(stays);
-    if (kept.blocks !== undefined) kept.blocks = [kept.blocks].flat().filter(stays);
-    return kept;
-  });
+  const kept: T = { ...row };
+  // An empty parent clears the one that an item got when the issue still existed.
+  if (kept.parent !== undefined && !stays(kept.parent)) kept.parent = "";
+  if (Array.isArray(kept.dependencies)) kept.dependencies = kept.dependencies.filter((entry) => stays(readLink(entry)?.id));
+  if (kept.blocked_by !== undefined) kept.blocked_by = [kept.blocked_by].flat().filter(stays);
+  if (kept.blocks !== undefined) kept.blocks = [kept.blocks].flat().filter(stays);
+  return kept;
+}
+
+/** Leave out the rows of deleted issues and the links to them. */
+export function withoutDeleted<T extends BeadsItem>(rows: T[]): T[] {
+  const gone = deletedIds(rows);
+  return rows.filter((row) => !isDeleted(row)).map((row) => withoutLinksTo(gone, row));
 }
 
 /** Count the fields with a value that the import has no place for, by name. */

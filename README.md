@@ -147,11 +147,14 @@ These fields survive both ways too:
 | `notes` | a note; an export joins all notes to one text |
 | `comments` | comments, with author and time |
 
-With `--upsert`, notes and comments that the item has already are not added again. Any
-other field with a value is named during the import; `pm beads sidecar` can keep it.
+With `--upsert`, notes and comments that the item has already are not added again. An empty
+text clears the one of the item; a missing one leaves it alone. Any other field with a
+value is named during the import; `pm beads sidecar` can keep it. A sidecar that has one
+of the fields above does not replace what the export says.
 
 Beads keeps a deleted issue as a row with the status `tombstone`. Such rows, and links to
-them, are left out; the import says how many. `deferred` becomes `blocked`, `hooked`
+them, count nowhere: not in the import, the checks, a snapshot, a sidecar or a comparison.
+The import says how many it left out. `deferred` becomes `blocked`, `hooked`
 becomes `in_progress`, and `pinned` becomes `open`.
 
 An issue of a type that the workspace does not have, such as `molecule`, becomes a `Task`
