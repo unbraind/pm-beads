@@ -147,8 +147,8 @@ The importer never patches item files or re-anchors history.
 
 Re-importing the same Beads file with `--upsert` updates the previously imported
 items instead of creating duplicates. Matching is keyed on the original Beads
-`id`, stored in the registered `bead_id` metadata field with its original case. On upsert, dependency edges are replaced atomically
-(`--replace-deps`) so repeated imports never accumulate duplicate edges, and a
+`id`, stored in the registered `bead_id` metadata field with its original case. On upsert, one update makes the
+blockers those of the file, so repeated imports never accumulate duplicate edges, and a
 status that is already terminal (e.g. `closed`) is not re-sent (which would
 otherwise demand `--force`). Items imported with `--no-preserve-ids` have no
 stable key, so `--upsert` rejects that combination.
@@ -206,6 +206,7 @@ pm beads validate items.jsonl --no-workspace  # file-only dangling check
 | missing `title` | error | nonzero |
 | dangling dependency reference (not in file or workspace) | error | nonzero |
 | cross-workspace dependency (in workspace, not in file) | warning | none |
+| dependency of a type without a counterpart in pm | warning | none |
 | unknown status | warning | none |
 | duplicate id | warning | none |
 
@@ -337,11 +338,28 @@ and removes only the historical envelope. History uses `--author`, then `PM_AUTH
 then `pm-beads`. Legacy upserts are skipped until explicit migration; they never
 implicitly migrate an old identity. Reconciliation apply requires migration and
 a fresh preview before replacing a legacy description. Present metadata, including an invalid or
-empty value, always disables the legacy fallback. Beads
-`dependencies` / `blocked_by` edges are mapped to pm `blocked_by` dependencies on
-import and translated back to current Beads `dependencies`
-(`issue_id` / `depends_on_id`, `type: "blocks"`) on export, with upstream ids
-resolved to their original Beads ids.
+empty value, always disables the legacy fallback.
+
+### Dependencies, parents and other links
+
+Beads keeps everything that connects two issues in `dependencies`. The type of a row
+decides what it becomes in pm:
+
+| Type in Beads | In pm |
+|---|---|
+| `blocks`, `conditional-blocks`, `waits-for`, or no type | `blocked_by` dependency |
+| `parent-child` | parent; the field `parent` wins if a row has both |
+| `related`, `relates-to` | `related` link |
+| `discovered-from` | `discovered_from` link |
+| any other type, such as `duplicates` | not imported; validation names it (`unsupported_link`) |
+
+Only the first group keeps work from starting, in Beads as in pm. `blocked_by` in a row of
+its own is a blocker too. The export writes the same types (`issue_id` / `depends_on_id`),
+with upstream ids translated back to native bead ids. With `--upsert`, the blockers become
+those of the file; other links are added, and those that only pm knows stay.
+
+Versions before this one read every row as a blocker, whatever its type. Import the file
+again with `--upsert` to repair such items.
 
 ## JSONL Format
 

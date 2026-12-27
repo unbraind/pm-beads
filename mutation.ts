@@ -7,8 +7,8 @@ export function beadsMutationAuthor(author: string | undefined): string {
 }
 
 /** Attribute newly imported edges explicitly, rather than using the SDK's fallback author. */
-export function sourceDependency(id: string, author: string): string {
-  return `id=${JSON.stringify(id)},kind=blocked_by,author=${JSON.stringify(author)}`;
+export function sourceDependency(id: string, author: string, kind = "blocked_by"): string {
+  return `id=${JSON.stringify(id)},kind=${kind},author=${JSON.stringify(author)}`;
 }
 
 /** Pin source defaults and use the SDK's typed unset contract for absent optional scalars. */

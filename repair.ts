@@ -7,6 +7,7 @@ import { beadsGraphSdk } from "./graph-sdk.ts";
 import { CommandError } from "./contracts.ts";
 import { jsonSourceEntries, replaceJsonField } from "./json-source.ts";
 import { beadTitle, extractBlockerIds, normalizeBeadKey, validateBeadsText, type BeadsItem } from "./index.ts";
+import { readLink } from "./links.ts";
 
 /** Default integer work and payload budgets; exceeding a bound never implies validity. */
 export const BEADS_REPAIR_LIMITS = {
@@ -139,7 +140,7 @@ function parse(text: string, limits: BeadsRepairLimits): Parsed {
   const byId = new Map<string, Row>(), duplicates = new Set<string>();
   for (const row of rows) {
     if (row.item.blocks !== undefined) gaps.push({ line: row.line, id: row.id, code: "unsupported_blocks" });
-    for (const dep of row.item.dependencies ?? []) if (typeof dep === "object" && !extractBlockerIds({ dependencies: [dep] }).length) gaps.push({ line: row.line, id: row.id, code: "uninterpreted_dependency" });
+    for (const dep of row.item.dependencies ?? []) if (typeof dep === "object" && !readLink(dep)) gaps.push({ line: row.line, id: row.id, code: "uninterpreted_dependency" });
     if (byId.has(row.id)) { duplicates.add(row.id); gaps.push({ line: row.line, code: "duplicate_id", id: row.id }); }
     else byId.set(row.id, row);
   }

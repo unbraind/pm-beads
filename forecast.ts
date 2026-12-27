@@ -7,7 +7,8 @@ import { assertBeadsParentGraph } from "./parents.ts";
 import { parseBeadsSnapshot } from "./reconcile.ts";
 import { BEADS_NATIVE_FIELDS, captureBeadsExtensions, restoreBeadsExtensions, assertBeadsExtensionCustody, type BeadsExtensionSidecar } from "./sidecar.ts";
 import { checkBeadsSchema, type BeadsSchemaValue } from "./snapshot-schema.ts";
-import { extractBlockerIds, type BeadsItem } from "./index.ts";
+import type { BeadsItem } from "./index.ts";
+import { readLink } from "./links.ts";
 import { jsonSourceEntries } from "./json-source.ts";
 
 /** Fixed budgets keep contracts and agent output independent of tracker size. */
@@ -125,7 +126,7 @@ function assertBlockerDomain(value: unknown): void {
   const keys = new Set(["id", "kind", "issue_id", "depends_on_id", "type"]);
   for (const edge of edges) {
     if (typeof edge !== "string" && Object.keys(edge as object).some(key => !keys.has(key))) throw new Error("opaque native edge");
-    if (extractBlockerIds({ dependencies: [edge] } as BeadsItem).length !== 1) throw new Error("unsupported edge semantics");
+    if (!readLink(edge as string)) throw new Error("unsupported edge semantics");
   }
 }
 /** Validate the same snapshot/sidecar producers used by conversion; a guard never commits or repairs input. */
