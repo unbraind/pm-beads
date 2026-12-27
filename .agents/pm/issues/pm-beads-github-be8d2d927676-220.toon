@@ -6,11 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-beads#220","github_author:unbraind"
 created_at: "2026-11-10T11:29:56Z"
-updated_at: "2026-12-10T16:55:40.516Z"
+updated_at: "2026-12-27T08:52:53.943Z"
 closed_at: "2026-11-29T13:16:13Z"
 completed_at: "2026-11-29T13:16:13Z"
 author: pm-github
-release: v2026.11.29
+release: v2026.12.14
 comments[8]{created_at,author,text}:
   "2026-11-29T12:29:13.811Z",codex-agent,"The linked job failed before the write step. Both closed records still carry their original shared delivery tag, have local authors and lack an explicit GitHub owner field. Replaying the reported corpus and testing the currently pinned gated importer before selecting a change."
   "2026-11-29T12:31:52.749Z",codex-agent,"Reproduced on all 119 historical records from cd480903 using the published 2026.11.4 importer, the pinned host and a bounded PR 194 response. Atomic gated preview refused one duplicate provenance tag. Git confirmed zero changed tracked files and zero new durable files. Both original TOON documents and histories already match the reported commit byte-for-byte. The workflow now selects pm-github 2026.11.25; the scheduled run at the base commit passed."
@@ -34,7 +34,7 @@ github_closed_at: "2026-11-29T13:16:13Z"
 github_created_at: "2026-11-10T11:29:56Z"
 github_link_only: false
 github_number: 220
-github_release: v2026.11.29
+github_release: v2026.12.14
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-11-29T13:16:13Z"

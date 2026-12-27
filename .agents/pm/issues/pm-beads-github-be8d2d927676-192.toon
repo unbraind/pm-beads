@@ -7,11 +7,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-beads#192","github_author:unbraind"
 created_at: "2026-10-29T07:14:23Z"
-updated_at: "2026-12-10T16:55:40.169Z"
+updated_at: "2026-12-27T08:52:53.724Z"
 closed_at: "2026-11-06T20:47:14Z"
 completed_at: "2026-11-06T20:47:14Z"
 author: pm-github
-release: v2026.11.09
+release: v2026.12.14
 comments[10]{created_at,author,text}:
   "2026-11-02T09:16:14.237Z",pi-glm,"Triage 2026-11-02 (missed-watch sweep): still valid. Current main still opens the producer contract with a blocking read-only open() before handle.stat() rejects nonregular inputs (forecast.ts readBeadsProducerContract), so a FIFO input can stall the reader before the typed io_error refusal. No other open pm-beads item tracks this; this imported item is the single owner. Corroborates the owner review finding on merged PR #190."
   "2026-11-06T14:11:59.895Z",codex-sol,"Main 85b6392 still has the original blocking open before descriptor classification; git log shows forecast.ts last changed in ac6e36e (#190). Plan: reproduce SDK and compiled CLI JSON/TOON FIFO hangs in deadline-bounded child processes with a real non-git SDK tracker; use nonblocking read-only open plus descriptor classification to remove the writer wait without a path-check race. Preserve typed refusals, regular-file compatibility and byte limits."
@@ -54,7 +54,7 @@ github_closed_at: "2026-11-06T20:47:14Z"
 github_created_at: "2026-10-29T07:14:23Z"
 github_link_only: false
 github_number: 192
-github_release: v2026.11.09
+github_release: v2026.12.14
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-11-06T20:47:14Z"
