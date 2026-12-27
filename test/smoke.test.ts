@@ -1300,11 +1300,11 @@ test("eligible import failures are not masked by filtered rows", { skip: !hasPmC
 
   const file = join(root, "mixed.jsonl");
   writeFileSync(file, [
-    JSON.stringify({ id: "bad-type", title: "Eligible but invalid", status: "open", type: "DefinitelyUnknown" }),
+    JSON.stringify({ id: "bad-date", title: "Eligible but invalid", status: "open", type: "Feature", deadline: "never" }),
     JSON.stringify({ id: "filtered", title: "Filtered task", status: "open", type: "Task" }),
   ].join("\n") + "\n", "utf-8");
 
-  await assertSmokeImportRefusal(pmRoot, file, { "filter-type": "DefinitelyUnknown" }, /No items imported — all 1 attempted record\(s\) failed/);
+  await assertSmokeImportRefusal(pmRoot, file, { "filter-type": "Feature" }, /No items imported — all 1 attempted record\(s\) failed/);
 });
 
 test("readAndValidateBeads returns the report without throwing on errors", async () => {

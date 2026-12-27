@@ -65,6 +65,12 @@ test("an issue of a type that the workspace does not have becomes a task and goe
   assert.deepEqual((await items()).map(({ tags }) => tags).sort(), [["app", "beads-type:molecule"], ["beads-type:message"]]);
 });
 
+test("tags that the call names are kept beside the type", async (t) => {
+  const { load, items } = await roundTrip(t);
+  await load([{ id: "bd-1", title: "Steps", issue_type: "molecule" }], { tags: "one,two" });
+  assert.deepEqual((await items())[0].tags, ["beads-type:molecule", "one", "two"]);
+});
+
 test("fields without a place in pm are named", async (t) => {
   const { load, said } = await roundTrip(t);
   await load([{ ...ISSUE, external_ref: "gh-9", ephemeral: false, spec_id: "" }, { id: "bd-2", title: "B", external_ref: "gh-10" }]);

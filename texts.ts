@@ -3,7 +3,7 @@ import type { BeadsItem, PmItem } from "./index.ts";
 import { readLink } from "./links.ts";
 
 /** A remark of a person, as pm stores notes and comments. */
-export interface Remark { author?: string; created_at?: string; text?: string }
+export interface Remark { author?: string; created_at?: string; text: string }
 /** Fields of a record that this module reads and writes. */
 export const TEXT_FIELDS = ["acceptance_criteria", "estimated_minutes", "design", "notes", "comments"] as const;
 const TYPE_TAG = "beads-type:";
@@ -25,7 +25,7 @@ function seed(remark: Remark): string {
 
 /** Beads has one text for the notes of an issue, pm has a list. */
 function joinedNotes(notes: readonly Remark[] | undefined): string {
-  return (notes ?? []).map((note) => note.text ?? "").join("\n\n");
+  return (notes ?? []).map((note) => note.text).join("\n\n");
 }
 
 /**
@@ -41,7 +41,7 @@ export function textArgs(item: BeadsItem, before?: PmItem): string[] {
   if (Number.isSafeInteger(item.estimated_minutes) && Number(item.estimated_minutes) >= 0) args.push("--estimated-minutes", String(item.estimated_minutes));
   if (design) args.push("--body", design);
   if (notes && joinedNotes(before?.notes) !== notes && !before?.notes?.some((note) => note.text === notes)) args.push("--note", seed({ text: notes }));
-  for (const comment of Array.isArray(item.comments) ? item.comments as (Remark | null)[] : []) {
+  for (const comment of Array.isArray(item.comments) ? item.comments as (Partial<Remark> | null)[] : []) {
     const said = text(comment?.text);
     if (!said || before?.comments?.some((known) => known.text === said)) continue;
     const at = Date.parse(String(comment?.created_at));
@@ -63,8 +63,8 @@ export function textFields(item: PmItem, id: string | undefined): Partial<BeadsI
 }
 
 /** Add the tag for a type that the workspace does not have. */
-export function tagsWithType(tags: string | undefined, type: string): string {
-  const list = tags === undefined ? [] : tags.trim().startsWith("[") ? JSON.parse(tags) as string[] : tags.split(",");
+export function tagsWithType(tags: string, type: string): string {
+  const list = tags.trim().startsWith("[") ? JSON.parse(tags) as string[] : tags.split(",");
   return JSON.stringify([...list, typeTag(type)]);
 }
 
@@ -85,7 +85,6 @@ export function withoutDeleted<T extends BeadsItem>(rows: T[]): T[] {
   if (gone.size === 0) return rows;
   const stays = (value: unknown) => !gone.has(String(value).trim());
   return rows.filter((row) => !isDeleted(row)).map((row) => {
-    if (!row || typeof row !== "object") return row;
     const kept: T = { ...row };
     if (kept.parent !== undefined && !stays(kept.parent)) delete kept.parent;
     if (Array.isArray(kept.dependencies)) kept.dependencies = kept.dependencies.filter((entry) => stays(readLink(entry)?.id));
