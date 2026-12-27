@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- The import of a Beads file loses texts and brings deleted issues back ([pm-beads-texts-and-deletions](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-texts-and-deletions.toon))
 - Every dependency of a Beads export becomes a blocker ([pm-beads-dependency-types](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-dependency-types.toon))
 
 ## 2026.12.27 - 2026-12-27
