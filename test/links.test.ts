@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
 import { diffBeads, extractBlockerIds, parseBeadsText, validateBeadsText } from "../index.ts";
 import { readLink } from "../links.ts";
+import { explainBeadsDependencies } from "../repair.ts";
 import { harness, runExport, runImport } from "./helpers.ts";
 
 /** A row of `bd export`: the issue depends on another one in the way that `type` says. */
@@ -82,6 +83,32 @@ test("the check accepts an epic that waits for its part and names types that get
   const { valid, issues } = validateBeadsText(lines(EXPORT));
   assert.equal(valid, true);
   assert.deepEqual(issues, [{ line: 4, severity: "warning", code: "unsupported_link", message: 'a dependency of the type "tracks" has no counterpart in pm and is not imported' }]);
+});
+
+test("each row of an id adds its loose links, and the last one decides about blockers", async (t) => {
+  const { load, links } = await tracker(t);
+  await load([...EXPORT, { ...EXPORT[1], dependencies: [row("bd-2", "bd-1", "blocks")] }].filter(({ id }) => id !== "bd-1").concat([{ ...EXPORT[0], dependencies: [] }]), { upsert: true });
+  assert.deepEqual((await links())["Sign in"], ["First release", "blocked_by First release, related Broken link"]);
+});
+
+test("without ids, the rows of a file are imported without links", async (t) => {
+  const { load, links } = await tracker(t);
+  const result = await load(EXPORT, { "no-preserve-ids": true });
+  assert.deepEqual([result.imported, result.dependencies, result.parents], [4, 0, 0]);
+  assert.deepEqual(Object.values(await links()), EXPORT.map(() => ["", ""]));
+});
+
+test("the comparison sees loose links and their type", () => {
+  const change = (type?: string) => diffBeads(EXPORT, EXPORT.map((entry) => entry.id === "bd-4" ? { ...entry, dependencies: [row("bd-4", "bd-1", "parent-child"), ...(type ? [row("bd-4", "bd-2", type)] : [])] } : entry)).changed;
+  assert.deepEqual([change("discovered-from"), change("related"), change()], [[], [{ id: "bd-4", fields: ["dependencies"] }], [{ id: "bd-4", fields: ["dependencies"] }]]);
+});
+
+test("missing targets are named: a warning for a link, a gap in the repair for a parent", () => {
+  const text = lines([{ ...EXPORT[2], dependencies: [row("bd-3", "bd-8", "related"), { type: "blocks" }] }]);
+  assert.deepEqual(validateBeadsText(text).issues, [{ line: 1, severity: "warning", code: "dangling_link", message: 'the link to unknown bead id "bd-8" is not imported' }]);
+  assert.deepEqual(validateBeadsText(text, undefined, new Set(["bd-8"])).issues, []);
+  const { gaps } = explainBeadsDependencies(lines([{ ...EXPORT[2], dependencies: [row("bd-3", "bd-9", "parent-child")] }]));
+  assert.deepEqual(gaps, [{ line: 1, code: "unresolved_dependency", id: "bd-3", target: "bd-9" }]);
 });
 
 test("a field for the parent wins over a row, and an empty one still clears it", () => {

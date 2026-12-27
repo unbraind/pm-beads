@@ -29,9 +29,15 @@ function word(value: unknown): string | undefined {
   return text || undefined;
 }
 
-/** The type that a row names, for messages; `undefined` for a plain id. */
-export function linkType(row: DependencyRow): string | undefined {
-  return row && typeof row === "object" ? word(row.type) ?? word(row.kind) : undefined;
+/** Write a type as the table above does. */
+function normalized(type: string): string {
+  return type.toLowerCase().replace(/-/g, "_");
+}
+
+/** The type of a row when pm has no kind for it, as the file writes it. */
+export function unsupportedType(row: DependencyRow): string | undefined {
+  const type = row && typeof row === "object" ? word(row.type) ?? word(row.kind) : undefined;
+  return type === undefined || KINDS.has(normalized(type)) ? undefined : type;
 }
 
 /**
@@ -47,7 +53,7 @@ export function readLink(row: DependencyRow): BeadsLink | undefined {
   }
   const target = word(row.depends_on_id);
   const id = target ?? word(row.id);
-  const type = (target ? linkType(row) ?? "blocks" : word(row.kind) ?? word(row.type) ?? "blocked_by").toLowerCase().replace(/-/g, "_");
+  const type = normalized(target ? word(row.type) ?? word(row.kind) ?? "blocks" : word(row.kind) ?? word(row.type) ?? "blocked_by");
   const kind = KINDS.get(type);
   return id === undefined || kind === undefined || (!target && type === "blocks") ? undefined : { id, kind };
 }
@@ -60,6 +66,11 @@ export function readLinks(item: BeadsItem): BeadsLink[] {
     if (link) links.set(`${link.kind} ${link.id}`, link);
   }
   return [...links.values()];
+}
+
+/** The links that say something about two records without keeping one of them from starting. */
+export function readLooseLinks(item: BeadsItem): BeadsLink[] {
+  return readLinks(item).filter((link) => link.kind === "related" || link.kind === "discovered_from");
 }
 
 /** The parent of a record: its own field, or else the row that current Beads versions write instead of it. */

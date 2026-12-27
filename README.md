@@ -85,7 +85,7 @@ pm beads import data.jsonl --no-preserve-timestamps
 | `--merge-strategy <strategy>` | string | How `--upsert` handles a duplicate bead id: `update` (default) \| `skip` \| `fail` |
 | `--batch-size <n>` | number | Process the create/update pass in batches of n records (progress reporting) |
 | `--filter <expr>` | string | Combined row filter, e.g. `type:Bug,Feature;status:open,in_progress` (merged with `--filter-status`/`--filter-type`) |
-| `--no-preserve-ids` | boolean | Do not persist the original Beads id (default: preserve) |
+| `--no-preserve-ids` | boolean | Do not persist the original Beads id (default: preserve). Without ids, rows of the file are not linked with each other |
 | `--no-preserve-timestamps` | boolean | Suppress the unsupported source timestamp preservation pass |
 | `--type <type>` | string | Override item type for all imported items |
 | `--priority <n>` | number | Override priority (0–4) for all items |
@@ -207,6 +207,7 @@ pm beads validate items.jsonl --no-workspace  # file-only dangling check
 | dangling dependency reference (not in file or workspace) | error | nonzero |
 | cross-workspace dependency (in workspace, not in file) | warning | none |
 | dependency of a type without a counterpart in pm | warning | none |
+| related or discovered-from link to an unknown id | warning | none |
 | unknown status | warning | none |
 | duplicate id | warning | none |
 
@@ -469,8 +470,9 @@ to `feature`). Deadlines are compared and saved as canonical ISO timestamps;
 Legacy base values are normalized for comparison without resetting their revision;
 the next successful apply persists canonical values.
 
-Only `blocked_by` dependency edges belong to the Beads dependency field. Other
-relationship kinds and their recorded provenance stay local, including when an
+Only `blocked_by` dependency edges belong to the Beads dependency field of a snapshot.
+Reconcile and transfer carry blockers and parents, not `related` or `discovered-from`
+rows. Other relationship kinds and their recorded provenance stay local, including when an
 incoming snapshot clears every Beads blocker.
 
 For SDK callers, canonical `SnapshotRecord.fields.tags` and `.dependencies` must

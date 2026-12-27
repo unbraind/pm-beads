@@ -32,7 +32,7 @@ import type {
   Importer,
   SchemaFieldDefinition,
 } from "@unbrained/pm-cli/sdk/authoring";
-import { BEADS_TYPES, beadParent, linkType, readLink, readLinks, withParent, type BeadsLink } from "./links.ts";
+import { BEADS_TYPES, beadParent, readLinks, readLooseLinks, unsupportedType, withParent, type BeadsLink } from "./links.ts";
 import { compareBeadsIdentities } from "./snapshot-schema.ts";
 export * from "./snapshot-schema.ts";
 import { registerOutgoingCommands } from "./outgoing.ts";
@@ -817,9 +817,12 @@ export function validateBeadsText(
 
   for (const { line, item } of parsed) {
     for (const row of Array.isArray(item.dependencies) ? item.dependencies : []) {
-      const type = linkType(row);
-      if (type === undefined || readLink(row)) continue;
-      issues.push({ line, severity: "warning", code: "unsupported_link", message: `a dependency of the type "${type}" has no counterpart in pm and is not imported` });
+      const type = unsupportedType(row);
+      if (type !== undefined) issues.push({ line, severity: "warning", code: "unsupported_link", message: `a dependency of the type "${type}" has no counterpart in pm and is not imported` });
+    }
+    for (const link of readLooseLinks(item)) {
+      if (knownIds.has(link.id) || workspaceBeadIds?.has(link.id)) continue;
+      issues.push({ line, severity: "warning", code: "dangling_link", message: `the link to unknown bead id "${link.id}" is not imported` });
     }
   }
 
@@ -1190,13 +1193,17 @@ type ParsedBeadsRecord = BeadsItem & { __invalid?: boolean };
 export function parseBeadsFile(filePath: string): ParsedBeadsRecord[] {
   return parseBeadsText(readFileOrThrow(resolve(filePath)));
 }
-/** Parse the exact source text already validated by the importer, retaining legacy defensive sentinels. */
-export function parseBeadsText(raw: string): ParsedBeadsRecord[] {
+/**
+ * Parse the exact source text already validated by the importer, retaining legacy defensive sentinels.
+ * With `parents`, a row of the type `parent-child` gives its record the field `parent`.
+ */
+export function parseBeadsText(raw: string, parents = true): ParsedBeadsRecord[] {
   const lines = raw.split("\n").filter((l) => l.trim());
   const items: ParsedBeadsRecord[] = [];
   for (let i = 0; i < lines.length; i++) {
     try {
-      items.push(withParent(JSON.parse(lines[i])));
+      const record = JSON.parse(lines[i]) as ParsedBeadsRecord;
+      items.push(parents ? withParent(record) : record);
     } catch {
       console.error(`Line ${i + 1}: invalid JSON — skipping`);
       items.push({ __invalid: true });
@@ -1387,7 +1394,8 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   const absolutePath = resolve(filePath);
   console.error(`Parsing Beads JSONL from: ${absolutePath}`);
 
-  const parsed = parseBeadsText(sourceText);
+  // Without ids, nothing can name another row of the file: neither its blockers nor its parent.
+  const parsed = parseBeadsText(sourceText, opts.preserveIds);
   const records = parsed.filter((r) => !r.__invalid);
   let skipped = parsed.length - records.length;
   let failed = skipped;
@@ -1684,7 +1692,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
         }
         if (beadId) beadToPm.set(beadId, pmId);
         touched.push({ beadId, pmId, upserted: Boolean(existingPmId), bead: item,
-          links: [...blockers.map(id => ({ id, kind: "blocked_by" as const })), ...readLinks(item).filter(link => link.kind === "related" || link.kind === "discovered_from")] });
+          links: [...blockers.map(id => ({ id, kind: "blocked_by" as const })), ...readLooseLinks(item)] });
       } catch (err: unknown) {
         const msg = errorMessage(err);
         console.error(`Record ${i + 1}: ${existingPmId ? "update" : "create"} failed — ${msg}`);
@@ -1709,7 +1717,12 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
     // use the final edit per native target too; omitted parents retain the
     // last explicit edit, whereas an explicit empty parent cancels it.
     const linksBefore = new Map(relationshipItems.map(item => [item.id, item.dependencies ?? []]));
-    const relationshipEdits = new Map(touched.map(entry => [entry.pmId, entry]));
+    const relationshipEdits = new Map<string, typeof touched[number]>();
+    for (const entry of touched) {
+      // The last row of an id decides about its blockers. Loose links are only ever added, so those of each row count.
+      const loose = (relationshipEdits.get(entry.pmId)?.links ?? []).filter(link => link.kind !== "blocked_by" && !entry.links.some(other => other.id === link.id && other.kind === link.kind));
+      relationshipEdits.set(entry.pmId, { ...entry, links: [...entry.links, ...loose] });
+    }
     const parentEdits = new Map(touched.filter(entry => typeof entry.bead.parent === "string").map(entry => [entry.pmId, entry]));
     // Without --upsert, a dependency on an id of this file means the item created here.
     // It never falls back to an older item, even if that creation failed.
@@ -2212,10 +2225,11 @@ export function normalizeDiffField(bead: BeadsItem, field: DiffField): string {
     case "deadline":
       return beadDeadline(bead) ?? "";
     case "dependencies": {
-      // Compare on the set of upstream blocker ids (order-insensitive). Reuses
-      // the same edge-normalizer the importer/validator use, so the many Beads
-      // edge spellings collapse to one canonical form.
-      return [...new Set(extractBlockerIds(bead))].sort(compareBeadsIdentities).join(",");
+      // Compare on the set of upstream blocker ids and loose links (order-insensitive).
+      // Reuses the same edge-normalizer the importer/validator use, so the many
+      // Beads edge spellings collapse to one canonical form.
+      return [...[...new Set(extractBlockerIds(bead))].sort(compareBeadsIdentities),
+        ...readLooseLinks(bead).map(({ kind, id }) => `${kind}:${id}`).sort(compareBeadsIdentities)].join(",");
     }
     default: {
       const exhaustive: never = field;

@@ -7,7 +7,7 @@ import { beadsGraphSdk } from "./graph-sdk.ts";
 import { CommandError } from "./contracts.ts";
 import { jsonSourceEntries, replaceJsonField } from "./json-source.ts";
 import { beadTitle, extractBlockerIds, normalizeBeadKey, validateBeadsText, type BeadsItem } from "./index.ts";
-import { readLink } from "./links.ts";
+import { readLink, readLinks } from "./links.ts";
 
 /** Default integer work and payload budgets; exceeding a bound never implies validity. */
 export const BEADS_REPAIR_LIMITS = {
@@ -147,6 +147,8 @@ function parse(text: string, limits: BeadsRepairLimits): Parsed {
   const edges: BeadsRepairEdge[] = [];
   let edgeCount = 0;
   for (const row of rows) {
+    const parent = readLinks(row.item).find(link => link.kind === "parent")?.id;
+    if (parent !== undefined && !byId.has(parent)) gaps.push({ line: row.line, code: "unresolved_dependency", id: row.id, target: parent });
     for (const blocker of extractBlockerIds(row.item)) {
       if (++edgeCount > limits.maxEdges) refuse("input_budget", "Narrow dependencies or raise maxEdges within its ceiling.");
       const target = byId.get(blocker);
