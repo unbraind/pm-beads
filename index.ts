@@ -39,7 +39,8 @@ import { registerOutgoingCommands } from "./outgoing.ts";
 export * from "./outgoing.ts";
 import { registerReconcileCommands } from "./reconcile.ts";
 export * from "./reconcile.ts";
-import { registerSidecarCommands } from "./sidecar.ts";
+import { BEADS_NATIVE_FIELDS, registerSidecarCommands } from "./sidecar.ts";
+import { TEXT_FIELDS, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, type Remark } from "./texts.ts";
 export * from "./sidecar.ts";
 import { registerTransferCommands } from "./transfer.ts";
 export * from "./transfer.ts";
@@ -186,6 +187,10 @@ export interface PmItem {
   dependencies?: PmDependency[];
   blocked_by?: string;
   bead_id?: string;
+  acceptance_criteria?: string;
+  estimated_minutes?: number;
+  notes?: Remark[];
+  comments?: Remark[];
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +277,8 @@ export function mapStatus(raw: unknown): string {
     closed: "closed", done: "closed", complete: "closed",
     canceled: "canceled", cancelled: "canceled",
     draft: "draft",
+    // Put on ice, claimed by a worker, open for good, and deleted: see withoutDeleted.
+    deferred: "blocked", hooked: "in_progress", pinned: "open", tombstone: "canceled",
   };
   return Object.hasOwn(map, s) ? map[s] : "open";
 }
@@ -347,6 +354,7 @@ export const KNOWN_BEADS_STATUSES = new Set<string>([
   "closed", "done", "complete",
   "canceled", "cancelled",
   "draft",
+  "deferred", "hooked", "pinned", "tombstone",
 ]);
 
 /**
@@ -717,10 +725,10 @@ function unlistedBlocks(rows: Array<{ line: number; item: BeadsItem }>, imports:
     same.push(item);
     byId.set(id, same);
   }
-  // A row without an id that is not imported either names nothing that could be linked.
-  return rows.filter(({ item }) => imports(item) || normalizeBeadKey(item.id)).flatMap(({ line, item }) => {
+  // A row without an id that is not imported either names nothing that could be linked. Deleted issues have no links.
+  return rows.filter(({ item }) => !isDeleted(item) && (imports(item) || normalizeBeadKey(item.id))).flatMap(({ line, item }) => {
     const id = normalizeBeadKey(item.id);
-    const lost = (blocked: string | undefined) => blocked !== undefined &&
+    const lost = (blocked: string | undefined) => blocked !== undefined && !byId.get(blocked)?.some(isDeleted) &&
       (byId.get(blocked)?.some(row => imports(row) && !(id && extractBlockerIds(row).includes(id))) ?? imports(item));
     return [item.blocks].flat().map(normalizeBeadKey).filter(lost)
       .map(blocked => ({ line, severity: "error" as const, code: "unsupported_blocks",
@@ -1323,10 +1331,10 @@ async function mutateImportedItem(args: string[], pmRoot: string, description: s
     const key = flag.slice(2).replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
     const value = args[++i];
     if (flag === "--description") continue;
-    if (flag === "--unset" || flag === "--dep" || flag === "--dep-remove") options[key] = [...(options[key] as string[] | undefined ?? []), value];
+    if (["--unset", "--dep", "--dep-remove", "--note", "--comment"].includes(flag)) options[key] = [...(options[key] as string[] | undefined ?? []), value];
     else options[key] = value;
   }
-  preserveMutationStdinTokenFields(options, ["description"]);
+  preserveMutationStdinTokenFields(options, ["description", "body", "acceptanceCriteria"]);
   const client = new PmClient({ pmRoot, author, noExtensions: true });
   try {
     const result = command === "create" ? await client.create(options) : await client.update(args[start + 1], options);
@@ -1363,7 +1371,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   if (opts.validateOnly) {
     const source = dialectText ?? readFileOrThrow(filePath);
     const report = await validateBeadsImportText(source, pmRoot, resolve(filePath), imports);
-    const records = parseBeadsText(source, opts.preserveIds);
+    const records = withoutDeleted(parseBeadsText(source, opts.preserveIds));
     if (report.valid && records.some(row => row.parent !== undefined)) {
       const items = await readWorkspaceItems(pmRoot, true);
       const existing = opts.upsert ? buildBeadIndex(items) : new Map<string, ExistingBeadItem>();
@@ -1397,8 +1405,13 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
   // Without ids, nothing can name another row of the file: neither its blockers nor its parent.
   const parsed = parseBeadsText(sourceText, opts.preserveIds);
-  const records = parsed.filter((r) => !r.__invalid);
-  let skipped = parsed.length - records.length;
+  const valid = parsed.filter((r) => !r.__invalid);
+  const records = withoutDeleted(valid);
+  let skipped = parsed.length - valid.length;
+  if (records.length < valid.length) console.error(`Left out ${valid.length - records.length} record(s) of deleted issues (status tombstone).`);
+  for (const [field, count] of unreadFields(records, [...BEADS_NATIVE_FIELDS, ...TEXT_FIELDS])) {
+    console.error(`  not imported: ${field} (${count} record(s)); \`pm beads sidecar\` can keep it`);
+  }
   let failed = skipped;
 
   if (parsed.length === 0) {
@@ -1420,6 +1433,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
     ? buildBeadIndex(existingItems)
     : new Map<string, ExistingBeadItem>();
 
+  const itemsBefore = new Map(relationshipItems.map(item => [item.id, item]));
   // Map of original bead id -> the pm id we created/updated for it (wires deps).
   const beadToPm = new Map<string, string>();
   for (const item of relationshipItems) {
@@ -1621,6 +1635,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           if (priority) updArgs.push("--priority", priority);
           if (tags) updArgs.push("--tags", tags); // --tags replaces; idempotent re-import
           appendPlanningArgs(updArgs, item, true);
+          updArgs.push(...textArgs(item, itemsBefore.get(existingPmId)));
           // A matched upsert necessarily has the normalized source id used by the index.
           updArgs.push("--bead-id", beadId!);
           let result = await mutateImportedItem(updArgs, pmRoot, description, opts.author);
@@ -1636,6 +1651,9 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             console.error(
               `  note: pm update rejected type "${type}" for ${existingPmId}; retrying without --type (existing type preserved)`,
             );
+            // The tag keeps the name that the item type cannot; --tags would remove it.
+            const tagFlag = retryArgs.indexOf("--tags");
+            if (tagFlag >= 0 && itemsBefore.get(existingPmId)?.tags?.includes(typeTag(type))) retryArgs[tagFlag + 1] = tagsWithType(retryArgs[tagFlag + 1], type);
             result = await mutateImportedItem(retryArgs, pmRoot, description, opts.author);
           }
           if (result.status !== 0) {
@@ -1673,11 +1691,20 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           spawnArgs.push("--bead-id", beadId ?? "");
           spawnArgs.push("--priority", priority ?? "2", "--tags", tags ?? "[]");
           appendPlanningArgs(spawnArgs, item);
+          spawnArgs.push(...textArgs(item));
           for (const field of ["assignee", "deadline", "sprint", "release"]) {
             if (!spawnArgs.includes(`--${field}`)) spawnArgs.push("--unset", field);
           }
 
-          const result = await mutateImportedItem(spawnArgs, pmRoot, description, opts.author);
+          let result = await mutateImportedItem(spawnArgs, pmRoot, description, opts.author);
+          if (result.status !== 0 && !opts.typeOverride && isInvalidTypeValueError(result.stderr)) {
+            // Better a task that says what it was than no item: Beads has types for its own tools, such as "molecule".
+            console.error(`  note: the workspace has no type "${type}"; imported "${title}" as a Task with the tag ${typeTag(type)}`);
+            spawnArgs[spawnArgs.indexOf("--type") + 1] = "Task";
+            const tagFlag = spawnArgs.indexOf("--tags");
+            spawnArgs[tagFlag + 1] = tagsWithType(spawnArgs[tagFlag + 1], type);
+            result = await mutateImportedItem(spawnArgs, pmRoot, description, opts.author);
+          }
           if (result.status !== 0) {
             throw new Error(result.stderr?.trim() || result.error?.message || "pm create failed");
           }
@@ -2066,7 +2093,12 @@ export function pmItemToBead(item: PmItem, pmToBead: Map<string, string>, preser
     issue_type: String(item.type ?? "Task").trim().toLowerCase(),
   };
   if (item.priority !== undefined && item.priority !== null) bead.priority = Number(item.priority);
-  if (Array.isArray(item.tags)) bead.labels = item.tags;
+  if (Array.isArray(item.tags)) {
+    const { type, labels } = typeFromTags(item.tags);
+    bead.labels = labels;
+    if (type) bead.issue_type = type;
+  }
+  Object.assign(bead, textFields(item, id));
   if (item.assignee) {
     bead.assignee = item.assignee;
     bead.owner = item.assignee;
@@ -2109,7 +2141,7 @@ async function readWorkspaceItems(pmRoot: string, optional = false): Promise<PmI
     if (optional) return [];
     return readPmItems(pmRoot);
   }
-  return (await new PmClient({ pmRoot, noExtensions: true }).listAllComplete()).items as PmItem[];
+  return (await new PmClient({ pmRoot, noExtensions: true }).listAllComplete({ includeBody: true })).items as PmItem[];
 }
 
 /** Translate certified rows without making assumptions about their addressing or storage. */
