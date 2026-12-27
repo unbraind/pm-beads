@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.27 - 2026-12-27
+
+### Dependencies
+
+- Bump the pm-github-workflows group with 2 updates ([#322](https://github.com/unbraind/pm-beads/pull/322))
+
 ## 2026.12.26 - 2026-12-26
 
 ### Fixed
