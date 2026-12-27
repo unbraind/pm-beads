@@ -1,0 +1,28 @@
+id: pm-beads-texts-and-deletions
+title: The import of a Beads file loses texts and brings deleted issues back
+description: "The import dropped acceptance_criteria, design, notes, estimated_minutes and comments without a word. Rows with the status tombstone, which are deleted issues, became open items. Issues of a type that the workspace does not have were not imported at all. In the public export of Beads 0.40.0 (679 rows), 251 rows are deleted issues, most of which came back as open work, and 73 rows failed because of their type."
+type: Issue
+status: closed
+priority: 1
+tags[2]: data-loss,import
+created_at: "2026-12-27T22:47:25.005Z"
+updated_at: "2026-12-27T22:47:47.024Z"
+closed_at: "2026-12-27T22:47:44.726Z"
+completed_at: "2026-12-27T22:47:44.726Z"
+author: claude-orchestrator
+acceptance_criteria: "The five fields survive import, export and another import; deleted issues and links to them are left out; an unknown type is kept as a tag; every other field that is dropped is named"
+repro_steps: Import a bd export that has a deleted issue and one with comments
+resolution: "texts.ts maps the five fields both ways, leaves out deleted issues with their links, keeps unknown types as a tag and counts fields without a place"
+expected_result: Nothing is lost without a word
+actual_result: "Tests for each part; the public export of Beads 0.40.0 gives 428 items for its 428 issues, and none fails"
+files[4]{path,scope}:
+  index.ts,project
+  reconcile.ts,project
+  test/texts.test.ts,project
+  texts.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/texts.test.ts,project,claude-orchestrator,"2026-12-27T22:47:41.339Z",local_mutation,feat/keep-beads-fields
+docs[1]{path,scope}:
+  README.md,project
+close_reason: A Beads file arrives whole
+body: ""
