@@ -272,8 +272,9 @@ export function restoreBeadsExtensions(text: string, envelope: BeadsExtensionSid
   const sidecar = validateSidecar(envelope);
   const records = parseRecords(text);
   const extensions = new Map(sidecar.records.map(row => [row.id, row.fields]));
-  const live = records.filter(row => !isDeleted(row));
-  if (live.length !== extensions.size || live.some(row => !extensions.has(row.id))) refuse("identity_mismatch", "Export the same complete record set with preserved ids; use a separate sidecar for each filtered snapshot.");
+  // Every issue needs its entry. An older sidecar may have entries for deleted issues, which only the source file names.
+  const known = new Set(records.map(row => row.id));
+  if (records.some(row => !isDeleted(row) && !extensions.has(row.id)) || [...extensions.keys()].some(id => !known.has(id))) refuse("identity_mismatch", "Export the same complete record set with preserved ids; use a separate sidecar for each filtered snapshot.");
   const lines = text.split("\n").filter(line => /[^\t\r ]/.test(line));
   for (const [index, row] of records.entries()) {
     if (isDeleted(row)) continue;

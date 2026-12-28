@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pmItemPassesFilter, validateBeadsText, type BeadsItem } from "../index.ts";
 import { parseBeadsSnapshot } from "../reconcile.ts";
+import { explainBeadsDependencies } from "../repair.ts";
 import { captureBeadsExtensions, restoreBeadsExtensions } from "../sidecar.ts";
 import { lines, roundTrip } from "./support/round-trip.ts";
 
@@ -55,6 +56,9 @@ test("a deleted issue is no reason to refuse a file, and an item does not stay i
   // The deleted issue is in a circle and waits for one that the file does not have.
   const rows = [{ id: "bd-9", status: "tombstone", dependencies: [link("bd-9", "bd-1"), link("bd-9", "bd-0")] }, { ...ISSUE, dependencies: [link("bd-1", "bd-9"), link("bd-1", "bd-9", "parent-child")] }];
   assert.deepEqual(validateBeadsText(lines(rows)).issues, []);
+  const { cycles, gaps } = explainBeadsDependencies(lines(rows));
+  assert.deepEqual([cycles, gaps], [[], []], "there is nothing to repair");
+  assert.equal(validateBeadsText(lines([{ status: "tombstone" }, { ...ISSUE, blocked_by: [{ toString: null }, "undefined"] }])).valid, false, "a broken link is reported and does not throw");
   assert.deepEqual(parseBeadsSnapshot(lines(rows)).map(({ fields }) => [fields.dependencies, fields.parent]), [["[]", ""]]);
   assert.equal((await load(rows, { upsert: true })).updated, 1);
   assert.equal((await items()).find(({ title }) => title === "Sign in")?.parent, undefined);
@@ -70,6 +74,10 @@ test("a sidecar of a file with deleted issues fits to its export, and texts of p
   const back = JSON.parse(restoreBeadsExtensions(lines(await exported()), sidecar).text) as BeadsItem;
   assert.deepEqual([back.external_ref, back.notes], ["gh-9", `${ISSUE.notes}\n\nFrom pm`]);
   assert.equal(JSON.parse(restoreBeadsExtensions(lines([source[0], { id: "bd-1", title: "Sign in" }]), sidecar).text.split("\n")[1]).external_ref, "gh-9");
+  // Older versions captured deleted issues too.
+  const older = captureBeadsExtensions(lines([{ ...source[0], status: "open" }, source[1]]), ["external_ref"]);
+  assert.equal(restoreBeadsExtensions(lines(source), older).text, `${lines(source)}\n`);
+  assert.throws(() => restoreBeadsExtensions(lines([source[1]]), older), { code: "identity_mismatch" });
 });
 
 test("remarks: the same words of two people are two comments, and two rows of an issue add nothing twice", async (t) => {
@@ -78,6 +86,8 @@ test("remarks: the same words of two people are two comments, and two rows of an
   await load([{ ...ISSUE, comments }, { ...ISSUE, comments: [...comments, { text: "Approved" }] }], { upsert: true });
   const [item] = await items();
   assert.deepEqual([item.comments?.map(({ author }) => author), item.notes?.length], [["ada", "bo"], 1]);
+  await load([{ ...ISSUE, id: "bd-2", title: "Twice", comments: [at, "2026-02-02T00:00:00.000Z"].map((created_at) => ({ ...comments[0], created_at })) }]);
+  assert.equal((await items()).find(({ title }) => title === "Twice")?.comments?.length, 2, "said again later");
 });
 
 test("an empty text clears the one of the item, a missing one does not", async (t) => {
@@ -86,8 +96,11 @@ test("an empty text clears the one of the item, a missing one does not", async (
   await load([ISSUE]);
   await load([{ id: "bd-1", title: "Sign in" }], { upsert: true });
   assert.deepEqual(await texts(), [ISSUE.acceptance_criteria, ISSUE.design]);
-  await load([{ id: "bd-1", title: "Sign in", acceptance_criteria: "", design: "" }], { upsert: true });
+  const empty = { id: "bd-1", title: "Sign in", acceptance_criteria: "", design: "" };
+  await load([empty], { upsert: true });
   assert.deepEqual(await texts(), ["", ""]);
+  await load([ISSUE, empty], { upsert: true });
+  assert.deepEqual(await texts(), ["", ""], "also when a row before set it");
 });
 
 test("the statuses of Beads are known", async (t) => {
@@ -119,6 +132,7 @@ test("the tag for a type follows the row", async (t) => {
     [[row("feature")], "Feature", ["app"]],
     [[row("bug")], "Feature", ["app"]],
     [[row("molecule", ["one"]), row("molecule")], "Feature", ["beads-type:molecule", "one"]],
+    [[{ ...row("message"), title: "--tags", description: "--tags" }], "Feature", ["beads-type:message", "one"]],
   ];
   for (const [rows, type, tags] of steps) {
     await load(rows, { upsert: true });
@@ -126,7 +140,7 @@ test("the tag for a type follows the row", async (t) => {
     assert.deepEqual([item.type, item.tags], [type, tags], JSON.stringify(rows));
   }
   const [item] = await items();
-  assert.deepEqual(["molecule", "feature"].map((type) => pmItemPassesFilter(item, { types: new Set([type]) })), [true, false]);
+  assert.deepEqual(["message", "feature"].map((type) => pmItemPassesFilter(item, { types: new Set([type]) })), [true, false]);
 });
 
 test("tags that the call names are kept beside the type", async (t) => {

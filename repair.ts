@@ -8,6 +8,7 @@ import { CommandError } from "./contracts.ts";
 import { jsonSourceEntries, replaceJsonField } from "./json-source.ts";
 import { beadTitle, extractBlockerIds, normalizeBeadKey, validateBeadsText, type BeadsItem } from "./index.ts";
 import { readLink, readLinks } from "./links.ts";
+import { deletedIds, isDeleted, withoutLinksTo } from "./texts.ts";
 
 /** Default integer work and payload budgets; exceeding a bound never implies validity. */
 export const BEADS_REPAIR_LIMITS = {
@@ -120,7 +121,7 @@ function finiteJson(value: unknown): boolean {
 function parse(text: string, limits: BeadsRepairLimits): Parsed {
   if (typeof text !== "string") refuse("invalid_input", "Supply Beads JSONL text.");
   if (Buffer.byteLength(text) > limits.maxInputBytes) refuse("input_budget", "Narrow the JSONL input or raise maxInputBytes within its ceiling.");
-  const lines = text.split("\n"), rows: Row[] = [], gaps: BeadsRepairGap[] = [];
+  const lines = text.split("\n"), everyRow: Row[] = [], gaps: BeadsRepairGap[] = [];
   let nonblank = 0;
   for (let index = 0; index < lines.length; index++) {
     if (!lines[index].trim()) continue;
@@ -135,8 +136,11 @@ function parse(text: string, limits: BeadsRepairLimits): Parsed {
     if (!dependencyShape(item)) { gaps.push({ line: index + 1, code: "malformed_dependency" }); continue; }
     const id = normalizeBeadKey(item.id);
     if (!id) { gaps.push({ line: index + 1, code: "missing_id" }); continue; }
-    rows.push({ line: index + 1, id, item });
+    everyRow.push({ line: index + 1, id, item });
   }
+  // Deleted issues are in no circle that needs a repair, as in the check.
+  const gone = deletedIds(everyRow.map(row => row.item));
+  const rows = everyRow.filter(row => !isDeleted(row.item)).map(row => ({ ...row, item: withoutLinksTo(gone, row.item) }));
   const byId = new Map<string, Row>(), duplicates = new Set<string>();
   for (const row of rows) {
     if (row.item.blocks !== undefined) gaps.push({ line: row.line, id: row.id, code: "unsupported_blocks" });

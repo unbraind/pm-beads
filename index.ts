@@ -1642,7 +1642,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           // Without labels in the row, the item keeps its tags, except for the one that names a type: the row names it now.
           const before = itemsBefore.get(existingPmId), marked = typeFromTags(before?.tags ?? []);
           const tagsNow = tags ?? (marked.type ? JSON.stringify(marked.labels) : undefined);
-          if (tagsNow) updArgs.push("--tags", tagsNow); // --tags replaces; idempotent re-import
+          const tagsAt = tagsNow ? updArgs.push("--tags", tagsNow) - 1 : undefined; // --tags replaces; idempotent re-import
           written = tagsNow ?? JSON.stringify(before?.tags ?? []);
           appendPlanningArgs(updArgs, item, true);
           updArgs.push(...textArgs(item, before));
@@ -1664,9 +1664,9 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             // The tag keeps a name that pm knows no item type for.
             if (!opts.typeOverride && !resolveTypeSynonym(type)) {
               written = tagsWithType(tagsNow ?? JSON.stringify(before?.tags ?? []), type);
-              const tagFlag = retryArgs.indexOf("--tags");
-              if (tagFlag >= 0) retryArgs[tagFlag + 1] = written;
-              else retryArgs.push("--tags", written);
+              // The type and its flag stood before the tags.
+              if (tagsAt === undefined) retryArgs.push("--tags", written);
+              else retryArgs[tagsAt - 2] = written;
             }
             result = await mutateImportedItem(retryArgs, pmRoot, description, opts.author);
           }
@@ -1703,7 +1703,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             "--description", description,
           ];
           spawnArgs.push("--bead-id", beadId ?? "");
-          spawnArgs.push("--priority", priority ?? "2", "--tags", tags ?? "[]");
+          const tagsAt = spawnArgs.push("--priority", priority ?? "2", "--tags", tags ?? "[]") - 1;
           appendPlanningArgs(spawnArgs, item);
           spawnArgs.push(...textArgs(item));
           for (const field of ["assignee", "deadline", "sprint", "release"]) {
@@ -1715,8 +1715,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             // Better a task that says what it was than no item: Beads has types for its own tools, such as "molecule".
             console.error(`  note: the workspace has no type "${type}"; imported "${title}" as a Task with the tag ${typeTag(type)}`);
             spawnArgs[spawnArgs.indexOf("--type") + 1] = "Task";
-            const tagFlag = spawnArgs.indexOf("--tags");
-            written = spawnArgs[tagFlag + 1] = tagsWithType(spawnArgs[tagFlag + 1], type);
+            written = spawnArgs[tagsAt] = tagsWithType(spawnArgs[tagsAt], type);
             result = await mutateImportedItem(spawnArgs, pmRoot, description, opts.author);
           }
           if (result.status !== 0) {

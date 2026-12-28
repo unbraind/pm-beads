@@ -24,7 +24,7 @@ const KINDS = new Map<string, BeadsLinkKind>([
 export const BEADS_TYPES = new Map([["blocked_by", "blocks"], ["related", "related"], ["discovered_from", "discovered-from"]]);
 
 /** Accept text and numbers as ids and names, as the rest of the importer does. */
-function word(value: unknown): string | undefined {
+export function word(value: unknown): string | undefined {
   const text = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
   return text || undefined;
 }

@@ -1,6 +1,6 @@
 /** Long texts, remarks and deleted records of a Beads file, and what pm keeps of them. */
 import type { BeadsItem, PmItem } from "./index.ts";
-import { readLink } from "./links.ts";
+import { readLink, word } from "./links.ts";
 
 /** A remark of a person, as pm stores notes and comments. */
 export interface Remark { author?: string; created_at?: string; text: string }
@@ -28,16 +28,17 @@ function joinedNotes(notes: readonly Remark[] | undefined): string {
   return (notes ?? []).map((note) => note.text).join("\n\n");
 }
 
-/** The remarks of a record that an item does not have yet. The same words of another person are another comment. */
+/** The remarks of a record that an item does not have yet. The same words of another person or time are another comment. */
 function newRemarks(item: BeadsItem, before: PmItem | undefined): { notes: Remark[]; comments: Remark[] } {
   const said = text(item.notes), known = before?.notes ?? [];
   const notes = said && joinedNotes(known) !== said && !known.some((note) => note.text === said) ? [{ text: said }] : [];
   const comments: Remark[] = [];
   for (const comment of Array.isArray(item.comments) ? item.comments as (Partial<Remark> | null)[] : []) {
-    const words = text(comment?.text), author = text(comment?.author), at = Date.parse(String(comment?.created_at));
-    const same = (other: Remark) => other.text === words && (author === undefined || other.author === author);
+    const words = text(comment?.text), author = text(comment?.author), time = Date.parse(text(comment?.created_at) ?? "");
+    const created_at = Number.isNaN(time) ? undefined : new Date(time).toISOString();
+    const same = (other: Remark) => other.text === words && (author === undefined || other.author === author) && (created_at === undefined || other.created_at === created_at);
     if (!words || [...before?.comments ?? [], ...comments].some(same)) continue;
-    comments.push({ author, created_at: Number.isNaN(at) ? undefined : new Date(at).toISOString(), text: words });
+    comments.push({ author, created_at, text: words });
   }
   return { notes, comments };
 }
@@ -63,7 +64,9 @@ export function textArgs(item: BeadsItem, before?: PmItem): string[] {
 /** What an item looks like for the next row of the same file, once `item` is written to it. */
 export function afterImport(item: BeadsItem, before: PmItem | undefined, id: string, tags: string): PmItem {
   const { notes, comments } = newRemarks(item, before);
-  return { ...before, id, tags: tagList(tags), notes: [...before?.notes ?? [], ...notes], comments: [...before?.comments ?? [], ...comments] };
+  // A row that does not name a text leaves the one that is there.
+  const texts = { acceptance_criteria: text(item.acceptance_criteria ?? before?.acceptance_criteria), body: text(item.design ?? before?.body) };
+  return { ...before, ...texts, id, tags: tagList(tags), notes: [...before?.notes ?? [], ...notes], comments: [...before?.comments ?? [], ...comments] };
 }
 
 /** The fields of a record for the texts of an item, the other way round. */
@@ -101,13 +104,13 @@ export function isDeleted(item: BeadsItem): boolean {
 
 /** The ids of the deleted issues in a file. */
 export function deletedIds(rows: readonly BeadsItem[]): Set<string> {
-  return new Set(rows.filter(isDeleted).map((row) => String(row.id).trim()));
+  return new Set(rows.filter(isDeleted).flatMap((row) => word(row.id) ?? []));
 }
 
 /** Take every link to a deleted issue out of a record: what is gone blocks nothing and has no parts. */
 export function withoutLinksTo<T extends BeadsItem>(gone: ReadonlySet<string>, row: T): T {
   if (gone.size === 0) return row;
-  const stays = (value: unknown) => !gone.has(String(value).trim());
+  const stays = (value: unknown) => !gone.has(word(value) ?? "");
   const kept: T = { ...row };
   // An empty parent clears the one that an item got when the issue still existed.
   if (kept.parent !== undefined && !stays(kept.parent)) kept.parent = "";
