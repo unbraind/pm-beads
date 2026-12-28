@@ -38,7 +38,7 @@ test("every text of an issue survives the import, the way back and another impor
 test("a deleted issue stays deleted, and nothing waits for it", async (t) => {
   const { load, items, said } = await roundTrip(t);
   const gone = { id: "bd-9", title: "Gone", status: "tombstone", issue_type: "task", deleted_at: at };
-  const links = { dependencies: [{ issue_id: "bd-1", depends_on_id: "bd-9", type: "blocks" }, { issue_id: "bd-1", depends_on_id: "bd-9", type: "parent-child" }], blocked_by: "bd-9", blocks: ["bd-9"] };
+  const links = { dependencies: [{ issue_id: "bd-1", depends_on_id: "bd-9", type: "blocks" }, { issue_id: "bd-1", depends_on_id: "bd-9", type: "parent-child" }, { issue_id: "bd-1", depends_on_id: "bd-2", type: "tracks" }], blocked_by: "bd-9", blocks: ["bd-9"] };
   const rows = [gone, { ...ISSUE, ...links }, { id: "bd-2", title: "Part", parent: "bd-9" }];
   const result = await load(rows);
   assert.deepEqual([result.imported, result.skipped, result.dependencies, result.parents], [2, 0, 0, 0]);
