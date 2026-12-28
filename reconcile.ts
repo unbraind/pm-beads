@@ -11,7 +11,7 @@ import {
 import type { ExtensionApi, CommandHandlerContext } from "@unbrained/pm-cli/sdk/authoring";
 import { allocateBeadsItemId, readBeadsItemHistory } from "./item-access.ts";
 import { beadsMutationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
-import { ensureBeadIdentityField, reportLegacyBeadIdentities, legacyBeadIdentity } from "./identity.ts";
+import { ensureBeadIdentityField, listTrackerItems, trackerReader, updateTrackerItem, reportLegacyBeadIdentities, legacyBeadIdentity } from "./identity.ts";
 import { assertBeadsParentGraph } from "./parents.ts";
 import { CommandError, DIFF_FIELDS } from "./contracts.ts";
 import { withoutDeleted } from "./texts.ts";
@@ -222,8 +222,7 @@ async function sourceIdentities(pmRoot: string, source: string, records: readonl
 }
 /** Read the certified corpus and bind source aliases to core identities and history versions. */
 export async function readLiveBeadsSnapshot(pmRoot: string, source?: string, records: readonly SnapshotRecord[] = [], bindings: Readonly<Record<string, string>> = {}, author?: string, schema: 1 | 2 = 2): Promise<LiveSnapshotRecord[]> {
-  const client = new PmClient({ pmRoot, noExtensions: true, author: beadsMutationAuthor(author) });
-  const { items } = await client.listAllComplete();
+  const items = await listTrackerItems(pmRoot);
   reportLegacyBeadIdentities(items);
   const translated = source === undefined
     ? new Map(items.map(item => [item.id, decodeBeadId(item as PmItem) ?? item.id]))
@@ -398,9 +397,10 @@ export async function applyBeadsReconciliation(pmRoot: string, plan: BeadsReconc
   for (const change of plan.changes) if (change.kind === "create") ids.set(change.id, reserved[change.id]);
   const rows = new Map(plan.incoming.map(row => [row.id, row]));
   const client = new PmClient({ pmRoot, author, noExtensions: true });
+  const reader = trackerReader(pmRoot, author);
   for (const change of plan.changes) {
     if (change.kind !== "update" || !change.fields.includes("description")) continue;
-    const item = (await client.get(ids.get(change.id)!)).item;
+    const item = (await reader.get(ids.get(change.id)!)).item;
     if (item.bead_id === undefined && legacyBeadIdentity(item.description)) refuse("identity_migration_required", "Run pm beads migrate-identities --apply, then preview again before replacing a legacy description.");
   }
   await ensureBeadIdentityField(client);
@@ -428,13 +428,13 @@ export async function applyBeadsReconciliation(pmRoot: string, plan: BeadsReconc
         const history = await readBeadsItemHistory(pmRoot, id);
         const last = history.entries.at(-1);
         if (!last) return undefined;
-        const snapshot = await client.get(id, { at: last.ts });
+        const snapshot = await reader.get(id, { at: last.ts });
         if (typeof snapshot.as_of_version !== "number") refuse("recovery_required", "This history has no exact version mapping. Recover its version mapping before applying a reversible reconciliation.");
         return String(snapshot.as_of_version);
       },
       async apply() {
         const fields: ReconcileField[] = change.fields;
-        const current = fields.includes("dependencies") ? await client.get(id) : undefined;
+        const current = fields.includes("dependencies") ? await reader.get(id) : undefined;
         const dependencies = (current?.item.dependencies ?? []) as Dependency[];
         const options: PmClientFullMutationOptions = { ...mutationOptions(rows.get(change.id)!, fields, ids, dependencies, author), message: marker, author };
         if (change.kind === "create") {
@@ -443,7 +443,7 @@ export async function applyBeadsReconciliation(pmRoot: string, plan: BeadsReconc
           options.beadId = change.id;
           delete options.unset;
           await client.create(preserveMutationStdinTokenFields(sourceCreateOptions({ ...options, id }, author), ["description"]));
-        } else await client.update(id, preserveMutationStdinTokenFields(options, ["description"]));
+        } else await updateTrackerItem(client, reader, id, preserveMutationStdinTokenFields(options, ["description"]));
         return id;
       },
       async compensate(target) {

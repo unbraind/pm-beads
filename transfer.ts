@@ -15,7 +15,7 @@ import { CommandError } from "./contracts.ts";
 import { optionString, resolveImportInputFile, type BeadsItem } from "./index.ts";
 import { parseBeadsSnapshot, type SnapshotRecord } from "./reconcile.ts";
 import { distinctOutput } from "./sidecar.ts";
-import { ensureBeadIdentityField, migrateBeadIdentities, reportLegacyBeadIdentities } from "./identity.ts";
+import { ensureBeadIdentityField, listTrackerItems, migrateBeadIdentities, reportLegacyBeadIdentities } from "./identity.ts";
 import { beadsMutationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
 
 /** Hard ceilings keep saved plans and individual coordinator attempts bounded. */
@@ -431,7 +431,7 @@ async function runTransfer(ctx: CommandHandlerContext) {
     }
     const file = resolveImportInputFile(ctx.args, ["--source", "--select", "--plan-out", "--apply-plan", "--chunks", "--max-rows", "--max-edges", "--max-bytes", "--chunk-size"]);
     if (!file) refuse("invalid_input", "Pass a Beads JSONL file with --select and --source, or resume with --apply-plan.");
-    const { items } = await new PmClient({ pmRoot: ctx.pm_root, noExtensions: true }).listAllComplete();
+    const items = await listTrackerItems(ctx.pm_root);
     reportLegacyBeadIdentities(items);
     const bounds: Partial<BeadsTransferLimits> = {};
     for (const [key, flag] of [["maxRows", "max-rows"], ["maxEdges", "max-edges"], ["maxBytes", "max-bytes"], ["chunkSize", "chunk-size"]] as const) {

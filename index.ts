@@ -53,7 +53,7 @@ import { registerRepairCommands } from "./repair.ts";
 export * from "./repair.ts";
 import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, resolveTypeSynonym, suppressHostOutput, listAllItemMetadata, readSettings, resolveItemTypeRegistry, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
 import { beadsMutationAuthor, sourceDependency } from "./mutation.ts";
-import { legacyBeadIdentity, reportLegacyBeadIdentities, registerIdentityMigrationCommand } from "./identity.ts";
+import { legacyBeadIdentity, listTrackerItems, reportLegacyBeadIdentities, registerIdentityMigrationCommand } from "./identity.ts";
 // Top-level SDK runtime import. This fleet once believed extensions could not
 // resolve `@unbrained/pm-cli` at runtime and hid SDK access behind inline
 // dynamic-import shims laundered through `any`; that premise was disproven (a
@@ -2205,7 +2205,7 @@ async function readWorkspaceItems(pmRoot: string, optional = false): Promise<PmI
     if (optional) return [];
     return readPmItems(pmRoot);
   }
-  return (await new PmClient({ pmRoot, noExtensions: true }).listAllComplete({ includeBody: true })).items as PmItem[];
+  return await listTrackerItems(pmRoot, { includeBody: true }) as PmItem[];
 }
 
 /** Translate certified rows without making assumptions about their addressing or storage. */
