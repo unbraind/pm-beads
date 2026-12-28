@@ -24,7 +24,7 @@ const KINDS = new Map<string, BeadsLinkKind>([
 export const BEADS_TYPES = new Map([["blocked_by", "blocks"], ["related", "related"], ["discovered_from", "discovered-from"]]);
 
 /** Accept text and numbers as ids and names, as the rest of the importer does. */
-function word(value: unknown): string | undefined {
+export function word(value: unknown): string | undefined {
   const text = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
   return text || undefined;
 }
@@ -32,6 +32,11 @@ function word(value: unknown): string | undefined {
 /** Write a type as the table above does. */
 function normalized(type: string): string {
   return type.toLowerCase().replace(/-/g, "_");
+}
+
+/** The issue that a row points to, whatever its type. */
+export function linkTarget(row: DependencyRow): string | undefined {
+  return row && typeof row === "object" ? word(row.depends_on_id) ?? word(row.id) : word(row);
 }
 
 /** The type that counts for a row. Current rows use `type`, those with `id` instead of `depends_on_id` use `kind`. */
@@ -52,15 +57,11 @@ export function unsupportedType(row: DependencyRow): string | undefined {
  * @returns The link, or `undefined` for a row that pm has no kind for.
  */
 export function readLink(row: DependencyRow): BeadsLink | undefined {
-  if (!row || typeof row !== "object") {
-    const id = word(row);
-    return id === undefined ? undefined : { id, kind: "blocked_by" };
-  }
-  const target = word(row.depends_on_id);
-  const id = target ?? word(row.id);
-  const type = normalized(rowType(row) ?? "blocked_by");
-  const kind = KINDS.get(type);
-  return id === undefined || kind === undefined || (!target && type === "blocks") ? undefined : { id, kind };
+  const id = linkTarget(row);
+  if (id === undefined) return undefined;
+  if (typeof row !== "object") return { id, kind: "blocked_by" };
+  const type = normalized(rowType(row) ?? "blocked_by"), kind = KINDS.get(type);
+  return kind === undefined || (type === "blocks" && !word(row.depends_on_id)) ? undefined : { id, kind };
 }
 
 /** Every link of a record that pm can keep, each target and kind once. */

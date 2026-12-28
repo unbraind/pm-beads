@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { PmClient } from "@unbrained/pm-cli/sdk";
 import { diffBeads, extractBlockerIds, parseBeadsText, validateBeadsText } from "../index.ts";
 import { readLink } from "../links.ts";
 import { explainBeadsDependencies } from "../repair.ts";
-import { harness, runExport, runImport } from "./helpers.ts";
+import { lines, roundTrip } from "./support/round-trip.ts";
 
 /** A row of `bd export`: the issue depends on another one in the way that `type` says. */
 const row = (issue_id: string, depends_on_id: string, type: string) => ({ issue_id, depends_on_id, type, created_at: "2026-01-01T00:00:00Z", created_by: "ada" });
@@ -19,30 +15,15 @@ const EXPORT = [
   { id: "bd-4", title: "Broken link", status: "open", priority: 2, issue_type: "bug", dependencies: [row("bd-4", "bd-1", "parent-child"), row("bd-4", "bd-2", "discovered-from"), row("bd-4", "bd-3", "tracks")] },
 ];
 const LINKS = { "First release": ["", "blocked_by Sign in"], "Sign in": ["First release", "blocked_by Choose a library, related Broken link"], "Choose a library": ["", ""], "Broken link": ["First release", "discovered_from Sign in"] };
-const lines = (rows: object[]) => rows.map((entry) => JSON.stringify(entry)).join("\n");
 
-/** A tracker, the commands of the package, and the parents and links by title. */
+/** A tracker with both ways, and the parents and links of its items by title. */
 async function tracker(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), "beads-links-")), pmRoot = join(root, ".agents", "pm"), file = join(root, "issues.jsonl");
-  const client = new PmClient({ cwd: root, pmRoot, author: "fixture", noExtensions: true });
-  await client.init("demo", { defaults: true, agentGuidance: "skip", mergeFence: false });
-  const ext = await harness();
-  t.after(async () => { await ext.deactivate(); rmSync(root, { recursive: true, force: true }); });
-  t.mock.method(console, "error", () => {});
-  const load = (rows: object[], options: Record<string, unknown> = {}) => {
-    writeFileSync(file, lines(rows));
-    return runImport(ext, { args: [file], options, pmRoot });
-  };
-  const items = async () => (await client.listAllComplete({})).items;
+  const trip = await roundTrip(t);
   const links = async () => {
-    const all = await items(), title = new Map(all.map((item) => [item.id, item.title]));
-    return Object.fromEntries(all.map((item) => [item.title, [title.get(item.parent ?? "") ?? "", (item.dependencies ?? []).map((edge) => `${edge.kind} ${title.get(edge.id)}`).sort().join(", ")]]));
+    const all = await trip.items(), title = new Map(all.map((item) => [item.id, item.title]));
+    return Object.fromEntries(all.map((item) => [item.title, [title.get(item.parent) ?? "", (item.dependencies ?? []).map((edge) => `${edge.kind} ${title.get(edge.id)}`).sort().join(", ")]]));
   };
-  const exported = async () => {
-    await runExport(ext, { options: { output: file }, pmRoot });
-    return parseBeadsText(readFileSync(file, "utf8"));
-  };
-  return { client, load, items, links, exported };
+  return { ...trip, links };
 }
 
 test("an export of Beads keeps its hierarchy, and only blockers block", async (t) => {

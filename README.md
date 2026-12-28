@@ -135,6 +135,31 @@ import), `sprint`, and `release`. Parent links are resolved after all records in
 the file are created, so `parent` can name either an existing pm id or another
 Beads id from the same file.
 
+### Texts, statuses and types
+
+These fields survive both ways too:
+
+| Beads | pm |
+|---|---|
+| `acceptance_criteria` | acceptance criteria |
+| `design` | body |
+| `estimated_minutes` | estimate |
+| `notes` | a note; an export joins all notes to one text |
+| `comments` | comments, with author and time |
+
+With `--upsert`, notes and comments that the item has already are not added again. An empty
+text clears the one of the item; a missing one leaves it alone. Any other field with a
+value is named during the import; `pm beads sidecar` can keep it. A sidecar that has one
+of the fields above does not replace what the export says.
+
+Beads keeps a deleted issue as a row with the status `tombstone`. Such rows, and links to
+them, count nowhere: not in the import, the checks, a snapshot, a sidecar or a comparison.
+The import says how many it left out. `deferred` becomes `blocked`, `hooked`
+becomes `in_progress`, and `pinned` becomes `open`.
+
+An issue of a type that the workspace does not have, such as `molecule`, becomes a `Task`
+with the tag `beads-type:molecule`. An export turns the tag into the type again.
+
 ### Timestamp fidelity
 
 Canonical `created_at`/`updated_at` values are owned by the pm runtime. The pinned

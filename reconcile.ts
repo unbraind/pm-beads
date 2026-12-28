@@ -14,6 +14,7 @@ import { beadsMutationAuthor, sourceCreateOptions, sourceDependency, preserveBea
 import { ensureBeadIdentityField, reportLegacyBeadIdentities, legacyBeadIdentity } from "./identity.ts";
 import { assertBeadsParentGraph } from "./parents.ts";
 import { CommandError, DIFF_FIELDS } from "./contracts.ts";
+import { withoutDeleted } from "./texts.ts";
 import {
   normalizeDiffField, extractBlockerIds,
   pmItemToBead, decodeBeadId, isEncodableBeadId, validateBeadsText,
@@ -92,7 +93,7 @@ export function canonicalBeadsRecord(bead: BeadsItem, schema: 1 | 2 = 2): Snapsh
 export function parseBeadsSnapshot(text: string, schema: 1 | 2 = 2): SnapshotRecord[] {
   const report = validateBeadsText(text);
   if (!report.valid || report.issues.some(issue => issue.code === "unknown_status")) refuse("invalid_snapshot", "Run beads validate and fix structural errors before reconciling a full snapshot.");
-  const records = text.split("\n").filter(line => line.trim()).map(line => canonicalBeadsRecord(JSON.parse(line) as BeadsItem, schema));
+  const records = withoutDeleted(text.split("\n").filter(line => line.trim()).map(line => JSON.parse(line) as BeadsItem)).map(row => canonicalBeadsRecord(row, schema));
   assertRecords(records);
   return records.sort((a, b) => compareSnapshotIds(a.id, b.id, schema));
 }
