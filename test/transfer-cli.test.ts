@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PmClient } from '@unbrained/pm-cli/sdk';
+import { PmClient, schemaAddType } from '@unbrained/pm-cli/sdk';
 import { planBeadsTransfer, snapshotBeadsTransferSettings, applyBeadsTransfer } from '../transfer.ts';
 const root = resolve(import.meta.dirname, '..');
 
@@ -32,6 +32,12 @@ test('compiled CLI plans TOON/JSON, drains and replays chunks, and emits nonzero
   assert.equal(refused.status, 2, refused.stdout + refused.stderr);
   const receipt = JSON.parse(refused.stdout);
   assert.equal(receipt.code, 'closure_limit'); assert.equal(receipt.omission.included, 0); assert.equal(receipt.omission.required, 2);
+  // A plan with a type that the tracker does not have would stop after its first rows and could not go on.
+  const typed = join(dir, 'typed.jsonl');
+  await writeFile(typed, '{"id":"c","title":"C"}\n{"id":"d","title":"D","issue_type":"experiment"}');
+  const unknown = invoke('--json', 'beads', 'transfer', typed, '--source', 'team', '--select', 'c,d', '--plan-out', join(dir, 'typed.json'));
+  assert.deepEqual([unknown.status, JSON.parse(unknown.stdout).code], [2, 'unknown_type']);
+  await assert.rejects(readFile(join(dir, 'typed.json')), /ENOENT/);
   const before = await readFile(file, 'utf8');
   const overwrite = invoke('--json', 'beads', 'transfer', file, '--source', 'team', '--select', 'a', '--plan-out', file);
   assert.equal(overwrite.status, 2, overwrite.stdout + overwrite.stderr); assert.equal(await readFile(file, 'utf8'), before);
@@ -54,4 +60,17 @@ test('a genuinely SIGKILLed transfer resumes its SDK checkpoint without duplicat
   const items = (await client.listAllComplete()).items; assert.equal(items.length, 2);
   assert.equal(items.filter(i => i.dependencies?.length === 1).length, 1);
   assert.equal((await applyBeadsTransfer(pmRoot, plan, 'peer')).replayedChunks, 2);
+});
+
+test('a type that the receiver does not have refuses the whole transfer, and one that is registered does not', async t => {
+  const { pmRoot, client } = await scratchTracker(t, 'beads-transfer-types-', { author: 'types-test', subdir: 'tracker' });
+  const rows = ['task', 'bug', 'experiment', ...Array.from({ length: 6 }, (_, n) => `odd-${n}`)].map((issue_type, n) => ({ id: `r${n}`, title: `Row ${n}`, issue_type }));
+  /** Plan some of the rows with the settings that the tracker has now. */
+  const plan = async (count: number) => planBeadsTransfer(rows.slice(0, count).map(row => JSON.stringify(row)).join('\n'), rows.slice(0, count).map(({ id }) => id), 'types', await snapshotBeadsTransferSettings(pmRoot));
+  await assert.rejects(applyBeadsTransfer(pmRoot, await plan(9), 'types-test'), /unknown_type: The receiving tracker has no type for: experiment, odd-0, odd-1, odd-2, odd-3 and 2 more\. Nothing was created\./);
+  assert.equal((await client.listAllComplete()).items.length, 0);
+  await schemaAddType('Experiment', {}, { pmRoot });
+  const done = await applyBeadsTransfer(pmRoot, await plan(3), 'types-test');
+  assert.deepEqual([done.complete, done.transferred], [true, 3]);
+  assert.deepEqual((await client.listAllComplete()).items.map(({ type }) => type).sort(), ['Experiment', 'Issue', 'Task']);
 });

@@ -146,9 +146,14 @@ These fields survive both ways too:
 | `estimated_minutes` | estimate |
 | `notes` | a note; an export joins all notes to one text |
 | `comments` | comments, with author and time |
+| `close_reason` | reason of a closed or canceled item (pm 2026.12.25 and older do not store it for a new canceled item) |
+| `closed_at` | day of completion of a closed item |
 
 With `--upsert`, notes and comments that the item has already are not added again. An empty
-text clears the one of the item; a missing one leaves it alone. Any other field with a
+text clears the one of the item; a missing one leaves it alone. The reason and the day of
+an item that ended are only replaced, never cleared. A canceled item that a record closes gets the reason and
+the day of the record, like an open one. Beads has no field for a severity, the
+reason of a block and the fields of your project, so an export leaves them out. Any other field with a
 value is named during the import; `pm beads sidecar` can keep it. A sidecar that has one
 of the fields above does not replace what the export says.
 
@@ -564,6 +569,8 @@ blocker appearing late in the input can arrive in an earlier chunk. The existing
 Beads parser still validates JSONL, aliases, duplicate ids and dependency cycles.
 A closure that exceeds its bounds is refused in full with measured `omission`
 fields (`dimension`, `required`, `limit`, `included: 0`) and a remedy.
+So is one with a type that the receiving tracker does not have (`unknown_type`): register the type
+with `pm schema add-type` and create the plan again, because a plan is bound to the settings.
 
 ```sh
 pm beads transfer snapshot.jsonl --source team --select bd-root --chunk-size 25 --plan-out exchange.json

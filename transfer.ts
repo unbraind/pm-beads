@@ -5,7 +5,7 @@ import { readFile, readdir, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   PmClient, preserveMutationStdinTokenFields, commitWorkspaceTransaction,
-  readSettings, writeFileAtomic,
+  readSettings, resolveItemTypeRegistry, resolveTypeName, resolveTypeSynonym, writeFileAtomic,
   type CommitWorkspaceTransactionOptions, type PmClientFullMutationOptions,
   type WorkspaceTransactionStep,
 } from "@unbrained/pm-cli/sdk";
@@ -36,7 +36,7 @@ interface TransferIdentity { pmId: string; itemHash: string | null; hashKind?: "
 /** One durable exchange ledger; the SDK writer lease protects all reads and writes during mutation. */
 interface TransferJournal { schema: 1 | 2; digest: string; rows: Record<string, TransferIdentity> }
 /** Categories callers can handle without parsing prose. */
-export type BeadsTransferRefusalCode = "invalid_input" | "closure_limit" | "missing_selection" | "invalid_plan" | "plan_settings_changed" | "invalid_journal" | "busy";
+export type BeadsTransferRefusalCode = "invalid_input" | "closure_limit" | "missing_selection" | "invalid_plan" | "plan_settings_changed" | "unknown_type" | "invalid_journal" | "busy";
 /** Bounded evidence accompanying a refusal; a refused plan never transfers a partial closure. */
 export interface BeadsTransferOmission { included: 0; required: number; limit: number; dimension: string }
 /** Expected refusal with a stable reason, remedy and optional measured limit receipt. */
@@ -233,6 +233,20 @@ async function checkSettings(pmRoot: string, plan: BeadsTransferPlan, journal: T
     refuse("plan_settings_changed", "Restore the plan's creation settings, templates and focus before resuming this exact plan; preserve its identity journal and completed items.");
   }
 }
+/**
+ * Refuse types that the receiver cannot create, before the first item.
+ *
+ * A type that is added later changes the settings that the plan is bound to. A
+ * transfer that stopped at such a row could neither go on nor start again
+ * without creating the first rows twice.
+ */
+export async function assertBeadsTransferTypes(pmRoot: string, records: BeadsTransferPlan["records"]): Promise<void> {
+  const registry = resolveItemTypeRegistry(await readSettings(pmRoot));
+  const unknown = [...new Set(records.map(row => row.fields.type))].filter(type => !resolveTypeName(type, registry) && !resolveTypeSynonym(type));
+  if (unknown.length === 0) return;
+  const named = unknown.slice(0, 5).join(", ") + (unknown.length > 5 ? ` and ${unknown.length - 5} more` : "");
+  refuse("unknown_type", `The receiving tracker has no type for: ${named}. Nothing was created. Register each one with pm schema add-type, then create the plan again.`);
+}
 /** Inspect only a recorded identity, requiring both provenance and the pinned current item hash. */
 async function ownership(pmRoot: string, plan: BeadsTransferPlan, id: string, pin: TransferIdentity): Promise<"missing" | "owned" | "foreign" | "changed"> {
   try {
@@ -332,7 +346,9 @@ export async function applyBeadsTransfer(pmRoot: string, input: BeadsTransferPla
   const plan = validateBeadsTransferPlan(input);
   const maxChunks = boundedInteger(options.maxChunks ?? 1, 10_000);
   const lockWaitMs = boundedInteger(options.lockWaitMs ?? 3000, 60_000);
-  await checkSettings(pmRoot, plan, await readJournal(pmRoot, plan));
+  const started = await readJournal(pmRoot, plan);
+  await checkSettings(pmRoot, plan, started);
+  if (!started) await assertBeadsTransferTypes(pmRoot, plan.records);
   const client = new PmClient({ pmRoot, author, noExtensions: true });
   if (options.migrateIdentities) await migrateBeadIdentities(pmRoot, author, { apply: true });
   await ensureBeadIdentityField(client);
@@ -423,6 +439,7 @@ async function runTransfer(ctx: CommandHandlerContext) {
       if (value !== undefined) bounds[key] = Number(value);
     }
     const plan = planBeadsTransfer(await inputFile(file), (optionString(ctx.options, "select") ?? "").split(",").filter(Boolean), optionString(ctx.options, "source") ?? "", await snapshotBeadsTransferSettings(ctx.pm_root), bounds);
+    await assertBeadsTransferTypes(ctx.pm_root, plan.records);
     const output = optionString(ctx.options, "plan-out", "planOut");
     if (output) {
       try { await writeFileAtomic(await distinctOutput(output, [file]), JSON.stringify(plan) + "\n"); }
