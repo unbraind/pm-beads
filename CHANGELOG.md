@@ -11,6 +11,10 @@
 
 - Describe the declarations that the docstring check did not see ([pm-beads-docstrings-after-interfaces](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/chores/pm-beads-docstrings-after-interfaces.toon))
 
+### Dependencies
+
+- Bump the pm-toolchain group with 4 updates
+
 ## 2026.12.27 - 2026-12-27
 
 ### Dependencies
