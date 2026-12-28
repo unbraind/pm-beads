@@ -39,6 +39,11 @@ test("another import changes reason and day of an item that ended, and keeps the
   // The fields of other trackers count the same for an item that is closed already.
   await load([issue("bd-1", { status: "closed", resolution: "Fixed upstream", completed_at: DAY })], { upsert: true });
   assert.deepEqual(ends(await items())["bd-1"], ["closed", "Fixed upstream", DAY]);
+  // What is no text is no reason, and does not hide one in another field.
+  await load([issue("bd-1", { status: "closed", close_reason: { name: "Fixed" } as never, resolution: 0 as never })], { upsert: true });
+  assert.deepEqual(ends(await items())["bd-1"], ["closed", "Fixed upstream", DAY]);
+  await load([issue("bd-1", { status: "closed", close_reason: false as never, state_reason: "completed" })], { upsert: true });
+  assert.deepEqual(ends(await items())["bd-1"], ["closed", "completed", DAY]);
 });
 
 test("a reason that no command can take leaves no item behind", async (t) => {
@@ -48,5 +53,5 @@ test("a reason that no command can take leaves no item behind", async (t) => {
 });
 
 test("an item of an older pm gives the day on which it was closed", () => {
-  assert.deepEqual([{ status: "closed", closed_at: DAY }, { status: "canceled", close_reason: "No", closed_at: DAY }, { status: "open", close_reason: "No", closed_at: DAY }].map(closingFields), [{ closed_at: DAY }, { close_reason: "No" }, {}]);
+  assert.deepEqual([{ status: "closed", closed_at: DAY }, { status: "canceled", close_reason: "No", closed_at: DAY }, { status: "open", close_reason: "No", closed_at: DAY }, { status: "closed", close_reason: 7 as never }].map(closingFields), [{ closed_at: DAY }, { close_reason: "No" }, {}, {}]);
 });

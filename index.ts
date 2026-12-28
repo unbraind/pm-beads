@@ -40,7 +40,7 @@ export * from "./outgoing.ts";
 import { registerReconcileCommands } from "./reconcile.ts";
 export * from "./reconcile.ts";
 import { BEADS_NATIVE_FIELDS, registerSidecarCommands } from "./sidecar.ts";
-import { closingAfter, closingArgs, closingFields, closingOf, type Closing } from "./closing.ts";
+import { closingAfter, closingArgs, closingFields, closingOf, closingText, type Closing } from "./closing.ts";
 import { TEXT_FIELDS, afterImport, deletedIds, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, withoutLinksTo, type Remark } from "./texts.ts";
 export * from "./sidecar.ts";
 import { registerTransferCommands } from "./transfer.ts";
@@ -1150,7 +1150,7 @@ export function isInvalidTypeValueError(stderr: string | null | undefined): bool
 /** The reason and the day that a record names, in the fields of Beads or in the foreign spellings. */
 function namedClosing(bead: BeadsItem): Closing {
   return {
-    close_reason: scalarString(bead.close_reason) ?? scalarString(bead.resolution) ?? scalarString(bead.state_reason),
+    close_reason: closingText(bead.close_reason) ?? closingText(bead.resolution) ?? closingText(bead.state_reason),
     completed_at: normalizeIsoTimestamp(bead.closed_at ?? bead.completed_at),
   };
 }

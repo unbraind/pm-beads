@@ -4,6 +4,8 @@ import type { BeadsItem, PmItem } from "./index.ts";
 /** The end of an item, as pm stores it. */
 export interface Closing { close_reason?: string; completed_at?: string }
 
+/** Read a reason. Other trackers write objects, numbers or false into these fields, and those explain nothing. */
+export const closingText = (value: unknown): string | undefined => typeof value === "string" && value.trim() ? value.trim() : undefined;
 /** Whether the work on an item ended. */
 const ended = (status: string | undefined): boolean => status === "closed" || status === "canceled";
 
@@ -59,6 +61,6 @@ export function closingAfter(closing: Closing, sameStatus: boolean): Closing & {
  */
 export function closingFields(item: PmItem): Partial<BeadsItem> {
   if (!ended(item.status)) return {};
-  const reason = item.close_reason?.trim(), day = item.status === "closed" ? item.completed_at ?? item.closed_at : undefined;
+  const reason = closingText(item.close_reason), day = item.status === "closed" ? item.completed_at ?? item.closed_at : undefined;
   return { ...(reason ? { close_reason: reason } : {}), ...(day ? { closed_at: day } : {}) };
 }
