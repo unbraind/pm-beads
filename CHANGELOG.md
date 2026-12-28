@@ -7,6 +7,10 @@
 - The import of a Beads file loses texts and brings deleted issues back ([pm-beads-texts-and-deletions](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-texts-and-deletions.toon))
 - Every dependency of a Beads export becomes a blocker ([pm-beads-dependency-types](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-dependency-types.toon))
 
+### Other
+
+- Describe the declarations that the docstring check did not see ([pm-beads-docstrings-after-interfaces](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/chores/pm-beads-docstrings-after-interfaces.toon))
+
 ## 2026.12.27 - 2026-12-27
 
 ### Dependencies
