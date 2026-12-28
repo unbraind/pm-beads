@@ -5,8 +5,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # Daily off-peak run, separate from release (03:23 and hourly :41) and CodeQL (Monday 02:11).
-    - cron: "29 1 * * *"
+    # In the afternoon. GitHub starts scheduled runs hours late, and a night run then
+    # takes the machines from the daily release.
+    - cron: "29 13 * * *"
   workflow_dispatch:
 
 permissions:

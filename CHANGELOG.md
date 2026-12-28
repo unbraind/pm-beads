@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Other
+
+- Adopt pm-cli 2026.11.23 host-aligned SDK behaviour ([pm-beads-sdk-host-1123](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/chores/pm-beads-sdk-host-1123.toon)) (recorded late, declared release v2026.11.24)
+- Adopt the released reusable Daily Release caller ([pm-beads-release-caller-rollout](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/tasks/pm-beads-release-caller-rollout.toon)) (recorded late, declared release v2026.11.15)
+- Close delivered pm items and reserve in progress for active work (2026-10-24) ([pm-beads-u3oy](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/chores/pm-beads-u3oy.toon)) (recorded late, declared release v2026.10.25)
+- Keep published dependency updates in the generated changelog ([pm-beads-c6sb](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/chores/pm-beads-c6sb.toon)) (recorded late, declared release v2026.11.24)
+- Restore the published 2026.11.29 changelog section ([pm-beads-4o6f](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/chores/pm-beads-4o6f.toon)) (recorded late, declared release v2026.12.14)
+
 ## 2026.12.28 - 2026-12-28
 
 ### Fixed
