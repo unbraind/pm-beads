@@ -36,14 +36,12 @@ test("another import changes reason and day of an item that ended, and keeps the
   // Opened and closed again in one file, the item has the day of the import, until the last record names the old one.
   await load([issue("bd-1"), issue("bd-1", { status: "closed" }), issue("bd-1", { status: "closed", close_reason: "First", closed_at: later })], { upsert: true });
   assert.deepEqual(ends(await items())["bd-1"], ["closed", "First", later]);
-  // The fields of other trackers count the same for an item that is closed already.
-  await load([issue("bd-1", { status: "closed", resolution: "Fixed upstream", completed_at: DAY })], { upsert: true });
-  assert.deepEqual(ends(await items())["bd-1"], ["closed", "Fixed upstream", DAY]);
-  // What is no text is no reason, and does not hide one in another field.
-  await load([issue("bd-1", { status: "closed", close_reason: { name: "Fixed" } as never, resolution: 0 as never })], { upsert: true });
-  assert.deepEqual(ends(await items())["bd-1"], ["closed", "Fixed upstream", DAY]);
-  await load([issue("bd-1", { status: "closed", close_reason: false as never, state_reason: "completed" })], { upsert: true });
-  assert.deepEqual(ends(await items())["bd-1"], ["closed", "completed", DAY]);
+  // The fields of other trackers count the same for an item that is closed already. What is no text is no reason, and hides none in another field.
+  const named: [object, string][] = [[{ resolution: "Fixed upstream", completed_at: DAY }, "Fixed upstream"], [{ close_reason: { name: "Fixed" }, resolution: 0 }, "Fixed upstream"], [{ close_reason: false, state_reason: "completed" }, "completed"]];
+  for (const [fields, reason] of named) {
+    await load([{ ...issue("bd-1", { status: "closed" }), ...fields }], { upsert: true });
+    assert.deepEqual(ends(await items())["bd-1"], ["closed", reason, DAY]);
+  }
 });
 
 test("a reason that no command can take leaves no item behind", async (t) => {
