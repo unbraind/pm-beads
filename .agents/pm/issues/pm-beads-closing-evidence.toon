@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags: []
 created_at: "2026-12-28T19:36:56.936Z"
-updated_at: "2026-12-28T19:43:04.614Z"
+updated_at: "2026-12-28T19:52:01.992Z"
 closed_at: "2026-12-28T19:43:03.591Z"
 completed_at: "2026-12-28T19:43:03.591Z"
 author: claude-orchestrator
@@ -16,6 +16,8 @@ repro_steps: "pm beads export in project a with a closed item, import in project
 resolution: "The export writes close_reason and closed_at, and the import gives the reason to closed and canceled items and the day to closed ones, also when they exist already. Planning and starting a transfer refuse types that the receiver does not have, before the first item."
 expected_result: Reason and day survive the export and the import; a transfer that cannot finish creates nothing.
 actual_result: "Two trackers name the same reason and day (test/closing.test.ts), and a plan with an unknown type leaves the tracker empty (test/transfer-cli.test.ts)."
+comments[1]{created_at,author,text}:
+  "2026-12-28T19:52:01.992Z",claude-orchestrator,"Review round 1 (7 points, 4 fixed): reason and day come from one place, also in the foreign spellings; only the used reason is checked; a canceled item exports no day; an item that is opened again in the same file loses its former end. 195 tests of the import and export pass."
 files[6]{path,scope}:
   closing.ts,project
   index.ts,project

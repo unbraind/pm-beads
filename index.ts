@@ -40,7 +40,7 @@ export * from "./outgoing.ts";
 import { registerReconcileCommands } from "./reconcile.ts";
 export * from "./reconcile.ts";
 import { BEADS_NATIVE_FIELDS, registerSidecarCommands } from "./sidecar.ts";
-import { closingArgs, closingFields, closingOf } from "./closing.ts";
+import { closingAfter, closingArgs, closingFields, closingOf, type Closing } from "./closing.ts";
 import { TEXT_FIELDS, afterImport, deletedIds, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, withoutLinksTo, type Remark } from "./texts.ts";
 export * from "./sidecar.ts";
 import { registerTransferCommands } from "./transfer.ts";
@@ -1147,6 +1147,14 @@ export function isInvalidTypeValueError(stderr: string | null | undefined): bool
 // source record's own closure evidence. `canceled` is not gated by the policy
 // and keeps flowing through create/update --status unchanged.
 
+/** The reason and the day that a record names, in the fields of Beads or in the foreign spellings. */
+function namedClosing(bead: BeadsItem): Closing {
+  return {
+    close_reason: scalarString(bead.close_reason) ?? scalarString(bead.resolution) ?? scalarString(bead.state_reason),
+    completed_at: normalizeIsoTimestamp(bead.closed_at ?? bead.completed_at),
+  };
+}
+
 /**
  * Derive the `pm close --reason` text for an imported bead whose mapped status
  * is `closed`. The reason must be real provenance, never invented closure
@@ -1157,10 +1165,7 @@ export function isInvalidTypeValueError(stderr: string | null | undefined): bool
  * source status exactly as the file carried it (e.g. `done`, `complete`).
  */
 export function beadCloseReason(bead: BeadsItem, beadId: string | undefined): string {
-  const own =
-    scalarString(bead.close_reason) ??
-    scalarString(bead.resolution) ??
-    scalarString(bead.state_reason);
+  const own = namedClosing(bead).close_reason;
   if (own) return own;
   const source = beadId ?? scalarString(bead.title) ?? scalarString(bead.name);
   const which = source ? ` record ${source}` : "";
@@ -1192,7 +1197,7 @@ function closeImportedItem(
     "--author", author,
     "--reason", beadCloseReason(bead, beadId),
   ];
-  const completedAt = normalizeIsoTimestamp(bead.closed_at ?? bead.completed_at);
+  const { completed_at: completedAt } = namedClosing(bead);
   if (completedAt) closeArgs.push("--completed-at", completedAt);
   const close = spawnSync("pm", closeArgs, { encoding: "utf-8" });
   if (close.status !== 0) {
@@ -1660,6 +1665,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       try {
         let pmId: string;
         let written = tags ?? "[]";
+        const closing = closingOf(namedClosing(item), status);
         if (existingPmId) {
           // UPSERT: update the matched item in place.
           const updArgs = [
@@ -1687,7 +1693,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           const tagsAt = tagsNow ? updArgs.push("--tags", tagsNow) - 1 : undefined; // --tags replaces; idempotent re-import
           written = tagsNow ?? JSON.stringify(before?.tags ?? []);
           appendPlanningArgs(updArgs, item, true);
-          updArgs.push(...textArgs(item, before), ...closingArgs(item, status, { ...before, status: existing?.status }));
+          updArgs.push(...textArgs(item, before), ...closingArgs(closing, status, { ...before, status: existing?.status }));
           // A matched upsert necessarily has the normalized source id used by the index.
           updArgs.push("--bead-id", beadId!);
           let result = await mutateImportedItem(updArgs, pmRoot, description, opts.author);
@@ -1747,7 +1753,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           spawnArgs.push("--bead-id", beadId ?? "");
           const tagsAt = spawnArgs.push("--priority", priority ?? "2", "--tags", tags ?? "[]") - 1;
           appendPlanningArgs(spawnArgs, item);
-          spawnArgs.push(...textArgs(item), ...closingArgs(item, status));
+          spawnArgs.push(...textArgs(item), ...closingArgs(closing, status));
           for (const field of ["assignee", "deadline", "sprint", "release"]) {
             if (!spawnArgs.includes(`--${field}`)) spawnArgs.push("--unset", field);
           }
@@ -1774,7 +1780,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           imported++;
         }
         if (beadId) beadToPm.set(beadId, pmId);
-        itemsBefore.set(pmId, { ...afterImport(item, itemsBefore.get(pmId), pmId, written), ...closingOf(item, status) });
+        itemsBefore.set(pmId, { ...afterImport(item, itemsBefore.get(pmId), pmId, written), ...closingAfter(closing, existing?.status === status) });
         touched.push({ beadId, pmId, upserted: Boolean(existingPmId), bead: item,
           links: [...blockers.map(id => ({ id, kind: "blocked_by" as const })), ...readLooseLinks(item)] });
       } catch (err: unknown) {
