@@ -37,7 +37,7 @@ test("another import changes reason and day of an item that ended, and keeps the
   await load([issue("bd-1"), issue("bd-1", { status: "closed" }), issue("bd-1", { status: "closed", close_reason: "First", closed_at: later })], { upsert: true });
   assert.deepEqual(ends(await items())["bd-1"], ["closed", "First", later]);
   // The fields of other trackers count the same for an item that is closed already. What is no text is no reason, and hides none in another field.
-  const named: [object, string][] = [[{ resolution: "Fixed upstream", completed_at: DAY }, "Fixed upstream"], [{ close_reason: { name: "Fixed" }, resolution: 0 }, "Fixed upstream"], [{ close_reason: false, state_reason: "completed" }, "completed"]];
+  const named: [object, string][] = [[{ resolution: "Fixed upstream", completed_at: DAY }, "Fixed upstream"], [{ close_reason: { name: "Fixed" }, resolution: 0 }, "Fixed upstream"], [{ close_reason: false, state_reason: "completed" }, "completed"], [{ resolution: ["Fixed upstream", " ", "Verified in v2"] }, "Fixed upstream, Verified in v2"], [{ resolution: [] }, "Fixed upstream, Verified in v2"]];
   for (const [fields, reason] of named) {
     await load([{ ...issue("bd-1", { status: "closed" }), ...fields }], { upsert: true });
     assert.deepEqual(ends(await items())["bd-1"], ["closed", reason, DAY]);

@@ -4,8 +4,11 @@ import type { BeadsItem, PmItem } from "./index.ts";
 /** The end of an item, as pm stores it. */
 export interface Closing { close_reason?: string; completed_at?: string }
 
-/** Read a reason. Other trackers write objects, numbers or false into these fields, and those explain nothing. */
-export const closingText = (value: unknown): string | undefined => typeof value === "string" && value.trim() ? value.trim() : undefined;
+/** Read a reason: a text, or a list of texts. Other trackers also write objects, numbers or false into these fields, and those explain nothing. */
+export function closingText(value: unknown): string | undefined {
+  const texts = [value].flat();
+  return texts.every((entry) => typeof entry === "string") ? texts.map((entry) => entry.trim()).filter(Boolean).join(", ") || undefined : undefined;
+}
 /** Whether the work on an item ended. */
 const ended = (status: string | undefined): boolean => status === "closed" || status === "canceled";
 
