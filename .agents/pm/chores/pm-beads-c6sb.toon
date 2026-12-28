@@ -2,14 +2,20 @@ id: pm-beads-c6sb
 title: Keep published dependency updates in the generated changelog
 description: Pass the dependency updates flag through the package changelog entry points so regeneration preserves published dependency bullets.
 type: Chore
-status: in_progress
+status: closed
 priority: 2
 tags[2]: changelog,maintenance
 created_at: "2026-11-24T06:08:06.492Z"
-updated_at: "2026-11-24T06:11:04.343Z"
+updated_at: "2026-12-28T15:49:42.935Z"
+closed_at: "2026-12-28T15:49:42.904Z"
+completed_at: "2026-11-24T07:19:47.000Z"
 author: codex-agent
 estimated_minutes: 30
 acceptance_criteria: Every changelog entry point uses dependency updates. Removing the flag from any entry point fails the regression.
+release: v2026.11.24
+resolution: "All Beads changelog commands retained dependency updates, and the workflow test caught a missing flag."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: package.json:37; package.json:43; test/release-workflow.test.ts:58"
 comments[2]{created_at,author,text}:
   "2026-11-24T06:08:14.325Z",codex-agent,"Apply the dependency updates flag to all direct invocations and verify the release workflow scripts, full regeneration, and flag-only reverts."
   "2026-11-24T06:11:01.719Z",codex-agent,"Full regeneration adds 39 dependency bullets versus main and keeps all 14 previously published bullets. Removing only the option from any of the four scripts independently fails the named assertion. Restoring the flags passes the regression. Typecheck, docstring, build, and 81 focused tests passed."
@@ -22,4 +28,5 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "npm run release:notes",project,codex-agent,"2026-11-24T06:08:29.421Z",local_mutation,fix/changelog-keep-dependency-updates
 docs[1]{path,scope}:
   CHANGELOG.md,project
+close_reason: "All Beads changelog commands retained dependency updates, and the workflow test caught a missing flag."
 body: ""

@@ -2,13 +2,19 @@ id: pm-beads-sdk-host-1123
 title: Adopt pm-cli 2026.11.23 host-aligned SDK behaviour
 description: "Resume the existing SDK migration branch and certify the current published toolchain. Companion item: pm-cli-website-spus."
 type: Chore
-status: in_progress
+status: closed
 priority: 2
 tags: []
 created_at: "2026-11-23T19:44:24.328Z"
-updated_at: "2026-11-23T22:19:56.423Z"
+updated_at: "2026-12-28T15:49:48.931Z"
+closed_at: "2026-12-28T15:49:48.903Z"
+completed_at: "2026-11-24T00:24:05.000Z"
 author: codex-agent
 acceptance_criteria: Classify host-alignment failures and preserve refusal and guard coverage; use transaction-owned finalization for applicable importer batches and prove rollback; run unchanged package gates and record upstream blockers.
+release: v2026.11.24
+resolution: "Beads kept guarded imports on the newer host, verified rollback within transactions, and passed the npm and Bun release gates."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: package.json:53; test/reconcile.test.ts:391; .agents/pm/chores/pm-beads-sdk-host-1123.toon"
 comments[7]{created_at,author,text}:
   "2026-11-23T19:44:33.536Z",codex-agent,Resumed the existing migration branch and confirmed all three exact pins match npm latest. Reviewing the installed host contracts and running the complete suite with two workers.
   "2026-11-23T19:49:29.465Z",codex-agent,"The installed harness routes both importer and alias through native flag validation. The undeclared preserveTimestamps option is refused as unknown_option. The existing fixtures now send the declared no-preserve-timestamps flag, keeping the complete author, relationship, and literal description assertions. Added a pre-dispatch refusal and zero-write check."
@@ -35,4 +41,5 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   CHANGELOG.md,project
   README.md,project
+close_reason: "Beads kept guarded imports on the newer host, verified rollback within transactions, and passed the npm and Bun release gates."
 body: ""
