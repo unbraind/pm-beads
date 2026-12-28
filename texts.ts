@@ -1,6 +1,6 @@
 /** Long texts, remarks and deleted records of a Beads file, and what pm keeps of them. */
 import type { BeadsItem, PmItem } from "./index.ts";
-import { readLink, word } from "./links.ts";
+import { linkTarget, word } from "./links.ts";
 
 /** A remark of a person, as pm stores notes and comments. */
 export interface Remark { author?: string; created_at?: string; text: string }
@@ -114,9 +114,12 @@ export function withoutLinksTo<T extends BeadsItem>(gone: ReadonlySet<string>, r
   const kept: T = { ...row };
   // An empty parent clears the one that an item got when the issue still existed.
   if (kept.parent !== undefined && !stays(kept.parent)) kept.parent = "";
-  if (Array.isArray(kept.dependencies)) kept.dependencies = kept.dependencies.filter((entry) => stays(readLink(entry)?.id));
-  if (kept.blocked_by !== undefined) kept.blocked_by = [kept.blocked_by].flat().filter(stays);
-  if (kept.blocks !== undefined) kept.blocks = [kept.blocks].flat().filter(stays);
+  if (Array.isArray(kept.dependencies)) kept.dependencies = kept.dependencies.filter((entry) => stays(linkTarget(entry)));
+  for (const field of ["blocked_by", "blocks"] as const) {
+    const left = [kept[field] ?? []].flat().filter(stays);
+    if (left.length > 0) kept[field] = left;
+    else delete kept[field];
+  }
   return kept;
 }
 

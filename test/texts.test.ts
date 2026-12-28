@@ -38,8 +38,9 @@ test("every text of an issue survives the import, the way back and another impor
 test("a deleted issue stays deleted, and nothing waits for it", async (t) => {
   const { load, items, said } = await roundTrip(t);
   const gone = { id: "bd-9", title: "Gone", status: "tombstone", issue_type: "task", deleted_at: at };
-  const links = { dependencies: [{ issue_id: "bd-1", depends_on_id: "bd-9", type: "blocks" }, { issue_id: "bd-1", depends_on_id: "bd-9", type: "parent-child" }, { issue_id: "bd-1", depends_on_id: "bd-2", type: "tracks" }], blocked_by: "bd-9", blocks: ["bd-9"] };
+  const links = { dependencies: [{ issue_id: "bd-1", depends_on_id: "bd-9", type: "blocks" }, { issue_id: "bd-1", depends_on_id: "bd-9", type: "parent-child" }, { issue_id: "bd-1", depends_on_id: "bd-9", type: "tracks" }], blocked_by: "bd-9", blocks: ["bd-9"] };
   const rows = [gone, { ...ISSUE, ...links }, { id: "bd-2", title: "Part", parent: "bd-9" }];
+  assert.deepEqual([validateBeadsText(lines(rows)).issues, explainBeadsDependencies(lines(rows)).gaps], [[], []]);
   const result = await load(rows);
   assert.deepEqual([result.imported, result.skipped, result.dependencies, result.parents], [2, 0, 0, 0]);
   assert.deepEqual((await items()).map(({ title, status }) => [title, status]).sort(), [["Part", "open"], ["Sign in", "open"]]);
@@ -58,7 +59,7 @@ test("a deleted issue is no reason to refuse a file, and an item does not stay i
   assert.deepEqual(validateBeadsText(lines(rows)).issues, []);
   const { cycles, gaps } = explainBeadsDependencies(lines(rows));
   assert.deepEqual([cycles, gaps], [[], []], "there is nothing to repair");
-  assert.equal(validateBeadsText(lines([{ status: "tombstone" }, { ...ISSUE, blocked_by: [{ toString: null }, "undefined"] }])).valid, false, "a broken link is reported and does not throw");
+  assert.equal(validateBeadsText(lines([{ status: "tombstone" }, { id: "bd-8", status: "tombstone" }, { ...ISSUE, dependencies: [{}], blocked_by: [{ toString: null }, "undefined", "bd-8"] }])).valid, false, "a broken link is reported and does not throw");
   assert.deepEqual(parseBeadsSnapshot(lines(rows)).map(({ fields }) => [fields.dependencies, fields.parent]), [["[]", ""]]);
   assert.equal((await load(rows, { upsert: true })).updated, 1);
   assert.equal((await items()).find(({ title }) => title === "Sign in")?.parent, undefined);
