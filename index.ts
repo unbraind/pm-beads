@@ -561,6 +561,8 @@ export interface RowFilter {
   types?: Set<string>;
 }
 
+/** Split a comma-separated filter value into lower-cased, trimmed, non-empty entries.
+ * Returns `undefined` for an unset or empty value, which means "no constraint". */
 function parseFilterCsv(raw: string | undefined): Set<string> | undefined {
   if (!raw) return undefined;
   const parts = raw
@@ -570,10 +572,11 @@ function parseFilterCsv(raw: string | undefined): Set<string> | undefined {
   return parts.length ? new Set(parts) : undefined;
 }
 
-// Does a bead pass the import filter? Status is compared against the MAPPED pm
-// status (so `--filter-status closed` matches beads whose `done`/`complete`
-// status maps to `closed`); type is compared case-insensitively against the
-// effective type (override or the bead's own type, default Task).
+/** Does a bead pass the import filter? Status is compared against the MAPPED pm
+ * status (so `--filter-status closed` matches beads whose `done`/`complete`
+ * status maps to `closed`); type is compared case-insensitively against the
+ * effective type (override or the bead's own type, default Task). An item that
+ * fails either dimension is out; a filter with no constraints lets everything through. */
 export function beadPassesFilter(
   bead: BeadsItem,
   typeOverride: string | undefined,
@@ -590,8 +593,9 @@ export function beadPassesFilter(
   return true;
 }
 
-// Does a pm item pass the export filter? Status compared against the BEADS form
-// (the value the exporter emits) so the flag is symmetric with import.
+/** Does a pm item pass the export filter? Status compared against the BEADS form
+ * (the value the exporter emits) so the flag is symmetric with import. Type
+ * defaults to Task, as the exporter does. */
 export function pmItemPassesFilter(item: PmItem, filter: RowFilter): boolean {
   if (filter.statuses) {
     const status = pmStatusToBeads(item.status).toLowerCase();
@@ -608,6 +612,8 @@ export function pmItemPassesFilter(item: PmItem, filter: RowFilter): boolean {
 // Validate core — structural checks over a Beads JSONL file
 // ---------------------------------------------------------------------------
 
+/** One finding of the structural validator. `line` is 1-based, or 0 for a finding about
+ * the whole file; `severity` decides the exit: errors fail the file, warnings do not. */
 export interface ValidationIssue {
   line: number; // 1-based line number, or 0 for file-level issues
   severity: "error" | "warning";
@@ -615,6 +621,8 @@ export interface ValidationIssue {
   message: string;
 }
 
+/** The validator's complete result over one file. `records` counts the parsed lines;
+ * `valid` is false as soon as one error-severity issue exists, whatever the warnings. */
 export interface ValidationReport {
   file?: string;
   records: number;
@@ -622,22 +630,6 @@ export interface ValidationReport {
   issues: ValidationIssue[];
 }
 
-/**
- * Structurally validate the raw text of a Beads JSONL file.
- *
- * Pure (no I/O) so it can be unit-tested directly. Errors (nonzero exit):
- * invalid JSON, missing required `title`, dangling dependency references
- * (an edge that names a bead id not defined in the file). Warnings (exit 0):
- * unknown status strings, duplicate ids.
- *
- * When `workspaceBeadIds` is supplied (the bead ids already present in the
- * current pm workspace, recovered from structured identity or a legacy suffix),
- * dangling references are cross-checked against the workspace: an edge that is
- * not defined in the file BUT exists in the workspace is downgraded from an
- * error to a `cross_workspace_dependency` warning (it resolves at import time),
- * while an edge present in neither stays a hard `dangling_dependency` error.
- * Omit the set to keep the original file-only behavior.
- */
 /**
  * Detect directed cycles in the in-file "blocked-by" dependency graph.
  *
@@ -736,6 +728,22 @@ function unlistedBlocks(rows: Array<{ line: number; item: BeadsItem }>, imports:
   });
 }
 
+/**
+ * Structurally validate the raw text of a Beads JSONL file.
+ *
+ * Pure (no I/O) so it can be unit-tested directly. Errors (nonzero exit):
+ * invalid JSON, missing required `title`, dangling dependency references
+ * (an edge that names a bead id not defined in the file). Warnings (exit 0):
+ * unknown status strings, duplicate ids.
+ *
+ * When `workspaceBeadIds` is supplied (the bead ids already present in the
+ * current pm workspace, recovered from structured identity or a legacy suffix),
+ * dangling references are cross-checked against the workspace: an edge that is
+ * not defined in the file BUT exists in the workspace is downgraded from an
+ * error to a `cross_workspace_dependency` warning (it resolves at import time),
+ * while an edge present in neither stays a hard `dangling_dependency` error.
+ * Omit the set to keep the original file-only behavior.
+ */
 export function validateBeadsText(
   text: string,
   file?: string,
@@ -921,6 +929,10 @@ export function describeRepairFailure(repair: {
   return repair.error?.message || repair.stderr?.trim() || `exit ${repair.status ?? "unknown"}`;
 }
 
+/** Collect the bead ids of the items already in a workspace. Returns `undefined` only when
+ * the path holds no tracker, which is the one case where the cross-check is skipped; a
+ * tracker that exists but cannot be read falls back to the CLI read and, if that fails
+ * too, throws rather than passing an empty set off as the workspace. */
 async function readWorkspaceBeadIds(pmRoot: string): Promise<Set<string> | undefined> {
   let items: PmItem[] | undefined;
   try {
@@ -980,6 +992,9 @@ function printValidationReport(report: ValidationReport, validateOnly: boolean):
   }
 }
 
+/** Run `pm beads validate <file>`. In JSON mode the report is returned and an invalid file
+ * only sets the exit code, so the structured report still reaches the caller; otherwise
+ * the report is printed and an invalid file throws. */
 async function runValidate(
   filePath: string | undefined,
   opts: { json: boolean; workspace: boolean; pmRoot?: string },
@@ -1010,6 +1025,11 @@ async function runValidate(
 //   update — replace the matched item in place (the original --upsert behavior)
 //   skip   — leave the existing item untouched and move on (no create, no update)
 //   fail   — abort the import with a nonzero exit on the first duplicate
+/** How an `--upsert` import handles a bead whose id already maps to an existing
+ * pm item (a duplicate). Only consulted when `--upsert` is on.
+ *   update — replace the matched item in place (the original --upsert behavior)
+ *   skip   — leave the existing item untouched and move on (no create, no update)
+ *   fail   — abort the import with a nonzero exit on the first duplicate */
 export type MergeStrategy = "update" | "skip" | "fail";
 
 /**
@@ -1240,6 +1260,10 @@ export interface ExistingBeadItem {
 // Build a bead-id → existing-item index from the current workspace so an
 // `--upsert` import can update matched items instead of creating duplicates.
 // Keys off registered metadata, with the exact legacy-envelope migration fallback.
+/** Build a bead-id → existing-item index from the current workspace so an
+ * `--upsert` import can update matched items instead of creating duplicates.
+ * Keys off registered metadata, with the exact legacy-envelope migration fallback.
+ * When two items share a bead id, the first one wins as the upsert target. */
 export function buildBeadIndex(items: PmItem[]): Map<string, ExistingBeadItem> {
   const index = new Map<string, ExistingBeadItem>();
   for (const item of items) {
@@ -1256,6 +1280,10 @@ export function buildBeadIndex(items: PmItem[]): Map<string, ExistingBeadItem> {
 // cross-checking dependency edges against the workspace when a pm root is
 // supplied. Returns the full ValidationReport (does NOT throw on errors) so
 // both the fail-fast import gate and `--validate-only` can share it.
+/** Read a Beads JSONL file and run the structural validator over it,
+ * cross-checking dependency edges against the workspace when a pm root is
+ * supplied. Returns the full ValidationReport (does NOT throw on errors) so
+ * both the fail-fast import gate and `--validate-only` can share it. */
 export async function readAndValidateBeads(filePath: string, pmRoot?: string): Promise<ValidationReport> {
   const absolutePath = resolve(filePath);
   return validateBeadsImportText(readFileOrThrow(absolutePath), pmRoot, absolutePath);
@@ -1300,6 +1328,11 @@ export async function validateBeadsImportText(
 // edges) and throw a CommandError BEFORE the import core writes anything.
 // Lives in the import path itself — NOT on the single-winner preflight
 // override surface — so it holds even when another package owns preflight.
+/** Fail-fast import gate: structurally validate the whole file (same rules as
+ * `pm beads validate`, including the workspace cross-check for dependency
+ * edges) and throw a CommandError BEFORE the import core writes anything.
+ * Lives in the import path itself — NOT on the single-winner preflight
+ * override surface — so it holds even when another package owns preflight. */
 export async function assertBeadsImportable(filePath: string, pmRoot?: string): Promise<void> {
   assertBeadsReportImportable(await readAndValidateBeads(filePath, pmRoot));
 }
@@ -1356,6 +1389,11 @@ async function mutateImportedItem(args: string[], pmRoot: string, description: s
 // item and records bead-id → pm-id; pass 2 wires up the blocker edges via
 // `pm update --dep` (with --replace-deps when upserting, so re-import does not
 // accumulate duplicate edges).
+/** Run the import. Two passes so dependency edges can reference items created
+ * earlier in the same file: pass 1 creates (or, with --upsert, updates) every
+ * item and records bead-id → pm-id; pass 2 wires up the blocker edges via
+ * `pm update --dep` (with --replace-deps when upserting, so re-import does not
+ * accumulate duplicate edges). */
 async function runImport(filePath: string | undefined, pmRoot: string, opts: ImportOptions) {
   if (!filePath) {
     throw new CommandError(
@@ -1864,8 +1902,10 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   };
 }
 
-// Pull the created item id out of `pm --json create` output (shape varies a bit
-// across versions: top-level `id` or nested `item.id`).
+/** Pull the created item id out of `pm --json create` output (shape varies a bit
+ * across versions: top-level `id` or nested `item.id`). Returns `undefined` for
+ * output that is not JSON, so the caller can report the failure instead of
+ * crashing on it. */
 export function extractCreatedId(stdout: string): string | undefined {
   try {
     const j = JSON.parse(stdout);
@@ -2230,6 +2270,9 @@ export interface ChangedBead {
   fields: DiffField[];
 }
 
+/** The result of comparing two bead sets by id: ids only in B are added, ids only in A are
+ * removed, and ids in both are changed or unchanged. `drift` is true when any of the first
+ * three is non-empty. */
 export interface BeadsDiff {
   added: string[];     // bead ids present only in B
   removed: string[];   // bead ids present only in A
@@ -2246,6 +2289,10 @@ export interface BeadsDiff {
 // scalar/string so two semantically equal values compare equal regardless of
 // incidental formatting (e.g. tag/dependency ordering, numeric vs. string
 // priority, the deadline/due_date alias).
+/** Normalize a single comparable field of a bead into a stable, order-insensitive
+ * scalar/string so two semantically equal values compare equal regardless of
+ * incidental formatting (e.g. tag/dependency ordering, numeric vs. string
+ * priority, the deadline/due_date alias). */
 export function normalizeDiffField(bead: BeadsItem, field: DiffField): string {
   switch (field) {
     case "title":
@@ -2287,6 +2334,7 @@ export function normalizeDiffField(bead: BeadsItem, field: DiffField): string {
 }
 
 // Which of the compared fields differ between two beads?
+/** Which of the compared fields differ between two beads? */
 export function changedFields(a: BeadsItem, b: BeadsItem): DiffField[] {
   const out: DiffField[] = [];
   for (const field of DIFF_FIELDS) {
@@ -2298,6 +2346,9 @@ export function changedFields(a: BeadsItem, b: BeadsItem): DiffField[] {
 // Index a list of bead records by their stable bead id (first occurrence wins,
 // mirroring the dedup convention buildBeadIndex uses). Records without an id are
 // skipped — they cannot be matched across sources.
+/** Index a list of bead records by their stable bead id (first occurrence wins,
+ * mirroring the dedup convention buildBeadIndex uses). Records without an id are
+ * skipped — they cannot be matched across sources. */
 export function indexBeadsById(beads: BeadsItem[]): Map<string, BeadsItem> {
   const index = new Map<string, BeadsItem>();
   for (const bead of beads) {
@@ -2310,6 +2361,9 @@ export function indexBeadsById(beads: BeadsItem[]): Map<string, BeadsItem> {
 // Pure diff over two Beads record lists, keyed on bead id. Optionally pre-filter
 // each side by the same RowFilter the import/export paths use, so a diff can be
 // scoped to a status/type subset.
+/** Pure diff over two Beads record lists, keyed on bead id. Optionally pre-filter
+ * each side by the same RowFilter the import/export paths use, so a diff can be
+ * scoped to a status/type subset. The result lists are sorted by bead id. */
 export function diffBeads(a: BeadsItem[], b: BeadsItem[], filter?: RowFilter): BeadsDiff {
   const apply = (list: BeadsItem[]): BeadsItem[] => {
     if (!filter || (!filter.statuses && !filter.types)) return list;
@@ -2360,6 +2414,10 @@ export function diffBeads(a: BeadsItem[], b: BeadsItem[], filter?: RowFilter): B
 // parseBeadsFile (which substitutes a sentinel for bad lines so import can keep
 // going), a diff over a malformed file is meaningless, so we hard-fail with a
 // line-naming error.
+/** Parse a Beads JSONL file into bead records for diffing. Unlike the importer's
+ * parseBeadsFile (which substitutes a sentinel for bad lines so import can keep
+ * going), a diff over a malformed file is meaningless, so we hard-fail with a
+ * line-naming error. */
 function parseBeadsFileForDiff(filePath: string): BeadsItem[] {
   const absolutePath = resolve(filePath);
   const raw = readFileOrThrow(absolutePath);
@@ -2392,6 +2450,8 @@ interface DiffOptions {
 
 // Format the diff as a human-readable summary written to stderr (so stdout stays
 // clean for piping). Lists each changed bead with the specific fields that drift.
+/** Format the diff as a human-readable summary written to stderr (so stdout stays
+ * clean for piping). Lists each changed bead with the specific fields that drift. */
 function printDiffSummary(diff: BeadsDiff, labelA: string, labelB: string): void {
   console.error(`Beads diff: ${labelA} (A) → ${labelB} (B)`);
   console.error(`  A: ${diff.countA} bead(s), B: ${diff.countB} bead(s)`);
@@ -2420,6 +2480,12 @@ function printDiffSummary(diff: BeadsDiff, labelA: string, labelB: string): void
 //     (serialized to beads in memory via the shared export core).
 // Pure read-only — never mutates the workspace or any file. Exits nonzero only
 // under --strict when drift is found; otherwise always exits 0.
+/** Run the `beads diff` command. Two modes:
+ *   - two files:        compare <fileA> against <fileB>
+ *   - --against-workspace: compare <fileA> against the live pm workspace
+ *     (serialized to beads in memory via the shared export core).
+ * Pure read-only — never mutates the workspace or any file. Exits nonzero only
+ * under --strict when drift is found; otherwise always exits 0. */
 async function runDiff(args: string[], opts: DiffOptions) {
   // ctx.args can carry flag tokens (e.g. boolean flags like --against-workspace)
   // alongside the positional file paths, so extract the positionals explicitly
@@ -2680,6 +2746,8 @@ export interface ExportOptions {
   filter: RowFilter;
 }
 
+/** Normalize the export flags into {@link ExportOptions}. `output` accepts `--output` or
+ * `-o`; when neither is given the export goes to stdout. */
 export function parseExportOptions(options: Record<string, unknown>): ExportOptions {
   return {
     dryRun: readBoolOption(options, "dry-run", "dryRun"),
@@ -2697,6 +2765,8 @@ function parseDialectOption(options: Record<string, unknown>): string | undefine
   return value;
 }
 
+/** Normalize the import flags into ImportOptions. Throws for a bad merge strategy, batch size
+ * or dialect, so the handler never sees a half-parsed option. */
 function parseImportOptions(options: Record<string, unknown>, author: string): ImportOptions {
   return {
     author,
@@ -2715,6 +2785,8 @@ function parseImportOptions(options: Record<string, unknown>, author: string): I
   };
 }
 
+/** Normalize the diff flags into DiffOptions. `--json` is read from the host's global
+ * options, not the extension's own, because only the host may declare that flag. */
 export function parseDiffOptions(
   options: Record<string, unknown>,
   global: Record<string, unknown> = {},
@@ -2740,6 +2812,10 @@ export function parseDiffOptions(
 // (non-flag) argument. Flags (e.g. `--dry-run`, `--type Task`) may trail the
 // path in the raw args array, so we skip flags and their values.
 // Other Beads commands can supply additional flags that consume a value.
+/** Resolve the import input file from the raw command args: the first positional
+ * (non-flag) argument. Flags (e.g. `--dry-run`, `--type Task`) may trail the
+ * path in the raw args array, so we skip flags and their values.
+ * Other Beads commands can supply additional flags that consume a value. */
 export function resolveImportInputFile(args: unknown, extraValueFlags: readonly string[] = []): string | undefined {
   if (!Array.isArray(args)) return undefined;
   const valueFlags = new Set([
