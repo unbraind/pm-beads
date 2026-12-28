@@ -40,6 +40,7 @@ export * from "./outgoing.ts";
 import { registerReconcileCommands } from "./reconcile.ts";
 export * from "./reconcile.ts";
 import { BEADS_NATIVE_FIELDS, registerSidecarCommands } from "./sidecar.ts";
+import { closingArgs, closingFields, closingOf } from "./closing.ts";
 import { TEXT_FIELDS, afterImport, deletedIds, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, withoutLinksTo, type Remark } from "./texts.ts";
 export * from "./sidecar.ts";
 import { registerTransferCommands } from "./transfer.ts";
@@ -191,6 +192,9 @@ export interface PmItem {
   estimated_minutes?: number;
   notes?: Remark[];
   comments?: Remark[];
+  close_reason?: string;
+  completed_at?: string;
+  closed_at?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1683,7 +1687,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           const tagsAt = tagsNow ? updArgs.push("--tags", tagsNow) - 1 : undefined; // --tags replaces; idempotent re-import
           written = tagsNow ?? JSON.stringify(before?.tags ?? []);
           appendPlanningArgs(updArgs, item, true);
-          updArgs.push(...textArgs(item, before));
+          updArgs.push(...textArgs(item, before), ...closingArgs(item, status, { ...before, status: existing?.status }));
           // A matched upsert necessarily has the normalized source id used by the index.
           updArgs.push("--bead-id", beadId!);
           let result = await mutateImportedItem(updArgs, pmRoot, description, opts.author);
@@ -1743,7 +1747,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           spawnArgs.push("--bead-id", beadId ?? "");
           const tagsAt = spawnArgs.push("--priority", priority ?? "2", "--tags", tags ?? "[]") - 1;
           appendPlanningArgs(spawnArgs, item);
-          spawnArgs.push(...textArgs(item));
+          spawnArgs.push(...textArgs(item), ...closingArgs(item, status));
           for (const field of ["assignee", "deadline", "sprint", "release"]) {
             if (!spawnArgs.includes(`--${field}`)) spawnArgs.push("--unset", field);
           }
@@ -1770,7 +1774,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           imported++;
         }
         if (beadId) beadToPm.set(beadId, pmId);
-        itemsBefore.set(pmId, afterImport(item, itemsBefore.get(pmId), pmId, written));
+        itemsBefore.set(pmId, { ...afterImport(item, itemsBefore.get(pmId), pmId, written), ...closingOf(item, status) });
         touched.push({ beadId, pmId, upserted: Boolean(existingPmId), bead: item,
           links: [...blockers.map(id => ({ id, kind: "blocked_by" as const })), ...readLooseLinks(item)] });
       } catch (err: unknown) {
@@ -2152,7 +2156,7 @@ export function pmItemToBead(item: PmItem, pmToBead: Map<string, string>, preser
     bead.labels = labels;
     if (type) bead.issue_type = type;
   }
-  Object.assign(bead, textFields(item, id));
+  Object.assign(bead, textFields(item, id), closingFields(item));
   if (item.assignee) {
     bead.assignee = item.assignee;
     bead.owner = item.assignee;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- The export leaves out why and when an issue ended, and a transfer can get stuck ([pm-beads-closing-evidence](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-closing-evidence.toon))
+
 ### Other
 
 - Adopt pm-cli 2026.11.23 host-aligned SDK behaviour ([pm-beads-sdk-host-1123](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/chores/pm-beads-sdk-host-1123.toon)) (recorded late, declared release v2026.11.24)

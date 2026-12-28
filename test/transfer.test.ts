@@ -243,13 +243,16 @@ test('disappearing creations are reported as skipped and command handler propaga
   assert.equal(result.skipped, 1);
   const ext = await harness(); const file = join(dir, 'unsupported.json');
   await writeFile(file, JSON.stringify(planBeadsTransfer('{"id":"a","title":"A","type":"invalid-type"}', ['a'], 'unsupported-cli')));
-  await assert.rejects(runCommand(ext, { command: 'beads transfer', args: [], options: { applyPlan: file }, pmRoot }), /type|Type/);
   const input = join(dir, 'input.jsonl'); await writeFile(input, '{"id":"a","title":"A"}');
   const exit = process.exitCode;
   try {
     const refusal = await runCommand(ext, { command: 'beads transfer', args: [input], options: {}, pmRoot }) as { code: string };
     assert.equal(refusal.code, 'invalid_input');
+    const typed = await runCommand(ext, { command: 'beads transfer', args: [], options: { applyPlan: file }, pmRoot }) as { code: string };
+    assert.equal(typed.code, 'unknown_type');
   } finally { process.exitCode = exit; }
+  // Only refusals of the transfer itself become a receipt. A tracker that is not there stays an error.
+  await assert.rejects(runCommand(ext, { command: 'beads transfer', args: [input], options: { source: 'team', select: 'a' }, pmRoot: join(dir, 'nowhere') }), /initiali[sz]ed/);
 });
 
 test('foreign tombstoned identities remain reserved and skip without attempting to recreate them', async t => {
