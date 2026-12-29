@@ -465,7 +465,9 @@ export function evaluateRun(
   // will not load can each leave the lcov output absent or incomplete, and every
   // diagnostic below would then describe a coverage-configuration problem the
   // author does not have — burying the failure they need to act on. A spawn
-  // error surfaces its own message because status alone is null and stderr empty.
+  // error always surfaces its own message: status alone is null, and the output
+  // of the tests says nothing about it. Without the message, a run that exceeds
+  // its time looks like one that breaks off for no reason.
   //
   // The exit code is forced non-zero whenever a spawn error is present even if
   // the child reported status 0: a gate that could exit 0 without measuring is
@@ -475,7 +477,7 @@ export function evaluateRun(
     return {
       exitCode: runner.error ? runner.status || 1 : runner.status ?? 1,
       stdout: runner.stdout,
-      stderr: runner.stderr || runner.error?.message || "",
+      stderr: [runner.stderr, runner.error ? `coverage-gate: the test run broke off: ${runner.error.message}` : ""].filter(Boolean).join("\n"),
     };
   }
 

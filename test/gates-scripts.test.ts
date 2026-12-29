@@ -502,6 +502,11 @@ test("evaluateRun propagates a failed runner before reading any report", () => {
     });
     assert.equal(failed.exitCode, 1);
     assert.match(failed.stderr, /ENOBUFS/);
+    // The tests often write something of their own, which must not hide the reason.
+    const late = evaluateRun(root, join(root, "coverage", "lcov.info"), ["covered.ts"], {
+      status: null, error: new Error("spawnSync node ETIMEDOUT"), stdout: "", stderr: "Imported 3 item(s)",
+    });
+    assert.equal(late.stderr, "Imported 3 item(s)\ncoverage-gate: the test run broke off: spawnSync node ETIMEDOUT");
 
     const nonzero = evaluateRun(root, join(root, "coverage", "lcov.info"), ["covered.ts"], {
       status: 3,
