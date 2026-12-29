@@ -1,0 +1,26 @@
+id: pm-beads-running-pm
+title: Reading and the first import work with the first pm on the PATH instead of the running one
+description: "pm-beads reads a project, registers its field and writes without an initialized tracker by starting pm by name. When another version comes first on the PATH, that one does it. Without a global pm, and on Windows, the import and the export fail with spawnSync pm ENOENT."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2026-12-29T08:17:01.044Z"
+updated_at: "2026-12-29T08:17:08.543Z"
+closed_at: "2026-12-29T08:17:07.631Z"
+completed_at: "2026-12-29T08:17:07.631Z"
+author: claude-orchestrator
+estimated_minutes: 40
+acceptance_criteria: The pm that runs the command also reads and registers; a script outside of pm still uses the pm of the PATH
+repro_steps: "PATH=<folder with an older pm>:$PATH node <new pm>/dist/cli.js beads import issues.jsonl"
+resolution: running-pm.ts finds the package of the running pm from the started script and starts its entry with the same Node. All three calls use it.
+expected_result: The older pm is not called
+actual_result: "A test installs the packed package, puts a pm that must not be used first on the PATH, and imports and exports an issue."
+files[3]{path,scope}:
+  index.ts,project
+  running-pm.ts,project
+  test/running-pm.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npm run build && node --test test/running-pm.test.ts,project,claude-orchestrator,"2026-12-29T08:17:06.637Z",local_mutation,fix/running-pm
+close_reason: "Reading and the first import work with the first pm on the PATH instead of the running one: repaired"
+body: ""
