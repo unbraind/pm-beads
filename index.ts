@@ -1183,13 +1183,13 @@ export function beadCloseReason(bead: BeadsItem, beadId: string | undefined): st
  * completion time instead of the import time. Throws on failure so the caller
  * counts the record as failed exactly like a failed create/update.
  */
-function closeImportedItem(
+async function closeImportedItem(
   pmRoot: string,
   pmId: string,
   bead: BeadsItem,
   beadId: string | undefined,
   author: string,
-): void {
+): Promise<void> {
   const closeArgs = [
     "--path", pmRoot,
     "--json",
@@ -1200,7 +1200,7 @@ function closeImportedItem(
   ];
   const { completed_at: completedAt } = namedClosing(bead);
   if (completedAt) closeArgs.push("--completed-at", completedAt);
-  const close = spawnSync("pm", closeArgs, { encoding: "utf-8" });
+  const close = await mutateImportedItem(closeArgs, pmRoot, undefined, author);
   if (close.status !== 0) {
     throw new Error(close.stderr?.trim() || close.error?.message || "pm close failed");
   }
@@ -1370,8 +1370,8 @@ async function mutateImportedItem(args: string[], pmRoot: string, description: s
     // Older hosts and unreadable SDK roots retain the canonical CLI error path.
     return spawnSync("pm", args, { encoding: "utf-8" });
   }
-  const start = args.findIndex(token => token === "create" || token === "update");
-  const command = args[start] === "create" ? "create" : "update";
+  const start = args.findIndex(token => token === "create" || token === "update" || token === "close");
+  const command = args[start];
   const options: PmClientFullMutationOptions = description === undefined ? {} : { description };
   for (let i = start + (command === "create" ? 1 : 2); i < args.length; i++) {
     const flag = args[i];
@@ -1385,7 +1385,10 @@ async function mutateImportedItem(args: string[], pmRoot: string, description: s
   preserveMutationStdinTokenFields(options, ["description", "body", "acceptanceCriteria"]);
   const client = trackerClient(pmRoot, author);
   try {
-    const result = command === "create" ? await client.create(options) : await client.update(args[start + 1], options);
+    const { reason, completedAt } = options as { reason?: string; completedAt?: string };
+    const result = command === "create" ? await client.create(options)
+      : command === "close" ? await client.close(args[start + 1], reason!, { author, completedAt })
+      : await client.update(args[start + 1], options);
     return { status: 0, stdout: JSON.stringify(result), stderr: "", error: undefined };
   } catch (error) {
     const message = errorMessage(error);
@@ -1728,7 +1731,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           // item is already closed so a re-import stays idempotent and does
           // not append a second bogus close.
           if (routeCloseUpdate && existing?.status !== "closed") {
-            closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
+            await closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
           }
           updated++;
           if (key) existingIndex.set(key, { pmId, status });
@@ -1774,7 +1777,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           if (!created) throw new Error("could not determine created pm id");
           pmId = created;
           if (routeCloseCreate) {
-            closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
+            await closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
           }
           // Record so a later record in the same file can upsert onto it too.
           if (key) existingIndex.set(key, { pmId, status });

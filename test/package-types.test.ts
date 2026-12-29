@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { getActiveExtensionRegistrations, runWithActiveExtensions } from "@unbrained/pm-cli/sdk";
 import { withPackageTypes } from "../workspace.ts";
-import { installFixtureExtension, scratchTracker } from "./support/tracker.ts";
+import { installFixtureExtension, pinnedCliBin, scratchTracker } from "./support/tracker.ts";
 
 const packageDir = resolve(import.meta.dirname, "..");
 const modules = join(packageDir, "node_modules");
@@ -22,8 +22,9 @@ async function garden(t: TestContext, ...morePlants: string[]) {
     await writeFile(join(extension, "manifest.json"), JSON.stringify({ name: "garden", version: "1.0.0", entry: "./index.mjs", manifest_version: 1, capabilities: ["schema"] }));
     await writeFile(join(extension, "index.mjs"), `export default { activate(api) { api.registerItemTypes([{ name: "Plant", folder: "plants" }]); ${fields} } };`);
   };
+  const env = { ...process.env, PATH: await pinnedCliBin(dir, packageDir) };
   /** Run pm in the project, whatever the outcome. */
-  const run = (...args: string[]) => spawnSync(process.execPath, [join(modules, "@unbrained/pm-cli/dist/cli.js"), "--pm-path", pmRoot, ...args], { cwd: dir, encoding: "utf8" });
+  const run = (...args: string[]) => spawnSync(process.execPath, [join(modules, "@unbrained/pm-cli/dist/cli.js"), "--pm-path", pmRoot, ...args], { cwd: dir, encoding: "utf8", env });
   /** Run pm and return its output; a refusal fails the test. */
   const pm = (...args: string[]): string => {
     const result = run(...args);
@@ -89,11 +90,14 @@ test("import finds items of a package type as match, parent and dependency", asy
     { id: "bd-bud", title: "Cut the buds", issue_type: "task", status: "open", priority: 1, parent: plant, dependencies: [{ issue_id: "bd-bud", depends_on_id: "bd-rose", type: "blocks" }] },
   ]), "--upsert");
   pm("beads", "import", await file("third.jsonl", [
+    { id: "bd-moss", title: "Moss", issue_type: "plant", status: "closed", priority: 1, close_reason: "Dried out", closed_at: "2026-12-01T00:00:00.000Z" },
     { id: "bd-vase", title: "Find a vase", issue_type: "task", status: "open", priority: 1, dependencies: [{ issue_id: "bd-vase", depends_on_id: "bd-rose", type: "blocks" }] },
   ]), "--upsert");
-  assert.deepEqual(summary(), ["Plant: Red rose", "Plant: Tomato", "Task: Buy soil", "Task: Cut the buds", "Task: Find a vase"]);
+  assert.deepEqual(summary(), ["Plant: Moss", "Plant: Red rose", "Plant: Tomato", "Task: Buy soil", "Task: Cut the buds", "Task: Find a vase"]);
   const byId = new Map(rows().map(row => [row.id, row]));
   assert.equal(byId.get("bd-bud")?.parent, plant);
+  const { status, close_reason, closed_at } = byId.get("bd-moss") as unknown as Record<string, string>;
+  assert.deepEqual([status, close_reason, closed_at], ["closed", "Dried out", "2026-12-01T00:00:00.000Z"]);
   for (const id of ["bd-bud", "bd-vase"]) assert.ok(byId.get(id)?.dependencies?.some(edge => edge.depends_on_id === "bd-rose"), id);
 });
 
