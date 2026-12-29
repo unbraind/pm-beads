@@ -51,9 +51,10 @@ import { registerForecastCommands, assertBeadsDialectImportable, readBeadsProduc
 export * from "./forecast.ts";
 import { registerRepairCommands } from "./repair.ts";
 export * from "./repair.ts";
-import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, resolveTypeSynonym, suppressHostOutput, listAllItemMetadata, readSettings, resolveItemTypeRegistry, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
+import { inspectCompleteListResult, preserveMutationStdinTokenFields, resolveTypeSynonym, suppressHostOutput, listAllItemMetadata, readSettings, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
 import { beadsMutationAuthor, sourceDependency } from "./mutation.ts";
-import { legacyBeadIdentity, listTrackerItems, reportLegacyBeadIdentities, registerIdentityMigrationCommand } from "./identity.ts";
+import { legacyBeadIdentity, reportLegacyBeadIdentities, registerIdentityMigrationCommand } from "./identity.ts";
+import { commandsWithPackageTypes, trackerClient, trackerTypes } from "./workspace.ts";
 // Top-level SDK runtime import. This fleet once believed extensions could not
 // resolve `@unbrained/pm-cli` at runtime and hid SDK access behind inline
 // dynamic-import shims laundered through `any`; that premise was disproven (a
@@ -943,7 +944,7 @@ async function readWorkspaceBeadIds(pmRoot: string): Promise<Set<string> | undef
     // Without the workspace settings the SDK reads only the built-in item types.
     const settings = await readSettings(pmRoot);
     items = metadataToPmItems(await listAllItemMetadata(pmRoot, settings.item_format,
-      resolveItemTypeRegistry(settings).type_to_folder, undefined, settings.schema));
+      trackerTypes(settings).type_to_folder, undefined, settings.schema));
   } catch {
     /* SDK store read failed — fall back to the CLI read path below. */
   }
@@ -1382,7 +1383,7 @@ async function mutateImportedItem(args: string[], pmRoot: string, description: s
     else options[key] = value;
   }
   preserveMutationStdinTokenFields(options, ["description", "body", "acceptanceCriteria"]);
-  const client = new PmClient({ pmRoot, author, noExtensions: true });
+  const client = trackerClient(pmRoot, author);
   try {
     const result = command === "create" ? await client.create(options) : await client.update(args[start + 1], options);
     return { status: 0, stdout: JSON.stringify(result), stderr: "", error: undefined };
@@ -2205,7 +2206,7 @@ async function readWorkspaceItems(pmRoot: string, optional = false): Promise<PmI
     if (optional) return [];
     return readPmItems(pmRoot);
   }
-  return await listTrackerItems(pmRoot, { includeBody: true }) as PmItem[];
+  return (await trackerClient(pmRoot).listAllComplete({ includeBody: true })).items as PmItem[];
 }
 
 /** Translate certified rows without making assumptions about their addressing or storage. */
@@ -2876,7 +2877,8 @@ export default defineExtension({
   name: "pm-beads",
   version: "2026.12.28",
 
-  activate(api: ExtensionApi) {
+  activate(host: ExtensionApi) {
+    const api = commandsWithPackageTypes(host);
     registerIdentityMigrationCommand(api);
     registerReconcileCommands(api);
     registerOutgoingCommands(api);

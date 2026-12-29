@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  PmClient, preserveMutationStdinTokenFields, commitWorkspaceTransaction,
-  readSettings, resolveItemTypeRegistry, resolveTypeName, resolveTypeSynonym, writeFileAtomic,
+  preserveMutationStdinTokenFields, commitWorkspaceTransaction, type PmClient,
+  readSettings, resolveTypeName, resolveTypeSynonym, writeFileAtomic,
   type CommitWorkspaceTransactionOptions, type PmClientFullMutationOptions,
   type WorkspaceTransactionStep,
 } from "@unbrained/pm-cli/sdk";
@@ -15,7 +15,8 @@ import { CommandError } from "./contracts.ts";
 import { optionString, resolveImportInputFile, type BeadsItem } from "./index.ts";
 import { parseBeadsSnapshot, type SnapshotRecord } from "./reconcile.ts";
 import { distinctOutput } from "./sidecar.ts";
-import { ensureBeadIdentityField, listTrackerItems, migrateBeadIdentities, reportLegacyBeadIdentities } from "./identity.ts";
+import { ensureBeadIdentityField, migrateBeadIdentities, reportLegacyBeadIdentities } from "./identity.ts";
+import { trackerClient, trackerTypes } from "./workspace.ts";
 import { beadsMutationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
 
 /** Hard ceilings keep saved plans and individual coordinator attempts bounded. */
@@ -241,7 +242,7 @@ async function checkSettings(pmRoot: string, plan: BeadsTransferPlan, journal: T
  * without creating the first rows twice.
  */
 export async function assertBeadsTransferTypes(pmRoot: string, records: BeadsTransferPlan["records"]): Promise<void> {
-  const registry = resolveItemTypeRegistry(await readSettings(pmRoot));
+  const registry = trackerTypes(await readSettings(pmRoot));
   const unknown = [...new Set(records.map(row => row.fields.type))].filter(type => !resolveTypeName(type, registry) && !resolveTypeSynonym(type));
   if (unknown.length === 0) return;
   const named = unknown.slice(0, 5).join(", ") + (unknown.length > 5 ? ` and ${unknown.length - 5} more` : "");
@@ -349,7 +350,7 @@ export async function applyBeadsTransfer(pmRoot: string, input: BeadsTransferPla
   const started = await readJournal(pmRoot, plan);
   await checkSettings(pmRoot, plan, started);
   if (!started) await assertBeadsTransferTypes(pmRoot, plan.records);
-  const client = new PmClient({ pmRoot, author, noExtensions: true });
+  const client = trackerClient(pmRoot, author);
   if (options.migrateIdentities) await migrateBeadIdentities(pmRoot, author, { apply: true });
   await ensureBeadIdentityField(client);
   // A distinct committed bootstrap prevents a missing identity ledger from being
@@ -431,7 +432,7 @@ async function runTransfer(ctx: CommandHandlerContext) {
     }
     const file = resolveImportInputFile(ctx.args, ["--source", "--select", "--plan-out", "--apply-plan", "--chunks", "--max-rows", "--max-edges", "--max-bytes", "--chunk-size"]);
     if (!file) refuse("invalid_input", "Pass a Beads JSONL file with --select and --source, or resume with --apply-plan.");
-    const items = await listTrackerItems(ctx.pm_root);
+    const { items } = await trackerClient(ctx.pm_root).listAllComplete();
     reportLegacyBeadIdentities(items);
     const bounds: Partial<BeadsTransferLimits> = {};
     for (const [key, flag] of [["maxRows", "max-rows"], ["maxEdges", "max-edges"], ["maxBytes", "max-bytes"], ["chunkSize", "chunk-size"]] as const) {

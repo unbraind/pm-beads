@@ -1,12 +1,13 @@
 /** Structured Beads provenance and the narrowly scoped historical envelope reader. */
 import {
-  PmClient, preserveMutationStdinTokenFields, hashDocument, runUpdate, runWithActiveExtensions, setActiveExtensionHooks,
-  PmCliError, EXIT_CODE, type PmClientFullMutationOptions, type ItemDocument,
+  preserveMutationStdinTokenFields, hashDocument, runUpdate, setActiveExtensionHooks,
+  PmCliError, EXIT_CODE, type PmClient, type PmClientFullMutationOptions, type ItemDocument,
 } from "@unbrained/pm-cli/sdk";
 import type { ExtensionApi } from "@unbrained/pm-cli/sdk/authoring";
 import { readBeadsItemDocument } from "./item-access.ts";
 import { beadsMutationAuthor } from "./mutation.ts";
 import { isEncodableBeadId } from "./contracts.ts";
+import { inOwnScope, trackerClient } from "./workspace.ts";
 
 /** Decode only the exact suffix emitted by the former encoder, never embedded or body markers. */
 export function legacyBeadIdentity(description: string | undefined): { id: string; description: string } | undefined {
@@ -48,39 +49,11 @@ export interface BeadsIdentityMigrationOptions {
 export interface BeadsIdentityMigrationReceipt {
   dryRun: boolean; pending: string[]; migrated: string[]; skipped: string[];
 }
-/**
- * Read every item of the tracker, also those whose type comes from another package.
- * A client that loads no extensions leaves them out and still calls the list
- * complete. The host client knows the types of the running pm. On a write it would
- * add the default fields of other packages to an item, so it is for reads.
- */
-export async function listTrackerItems(pmRoot: string, options: { includeBody?: boolean } = {}) {
-  return (await trackerReader(pmRoot).listAllComplete(options)).items;
-}
-
-/** The host client of {@link listTrackerItems}, for the read of one item. */
-export function trackerReader(pmRoot: string, author?: string): PmClient {
-  return PmClient.forActiveExtensionHost({ pmRoot, noExtensions: true, author });
-}
-
-/**
- * Update an item without the default fields of other packages. An item whose type
- * comes from a package is unknown to that client, so only the host client can write it.
- */
-export async function updateTrackerItem(client: PmClient, host: PmClient, id: string, options: PmClientFullMutationOptions) {
-  try {
-    return await client.update(id, options);
-  } catch (error) {
-    if (!(error instanceof PmCliError) || error.code !== "item_not_found") throw error;
-    return host.update(id, options);
-  }
-}
-
 /** Migrate only explicitly, deriving values and the revision guard from the same document. */
 export async function migrateBeadIdentities(pmRoot: string, author?: string, options: BeadsIdentityMigrationOptions = {}): Promise<BeadsIdentityMigrationReceipt> {
   author = beadsMutationAuthor(author);
-  const client = new PmClient({ pmRoot, noExtensions: true, author });
-  const items = await listTrackerItems(pmRoot);
+  const client = trackerClient(pmRoot, author);
+  const { items } = await client.listAllComplete();
   const receipt: BeadsIdentityMigrationReceipt = { dryRun: !options.apply, pending: [], migrated: [], skipped: [] };
   for (const item of items) {
     await options.onTransition?.("listed", item.id);
@@ -105,7 +78,7 @@ export async function migrateBeadIdentities(pmRoot: string, author?: string, opt
     try {
       // The native lifecycle operation uses this request's guard registry.
       // High-level SDK dispatch opens a new scope and drops this in-memory guard.
-      await runWithActiveExtensions({ path: pmRoot, noExtensions: true }, async () => {
+      await inOwnScope(pmRoot, async () => {
         setActiveExtensionHooks({ beforeCommand: [], afterCommand: [], onRead: [], onWrite: [], onIndex: [],
           beforeMutation: [{ layer: "project", name: "beads-identity-revision", run: async context => {
             await options.onTransition?.("locked", item.id);
