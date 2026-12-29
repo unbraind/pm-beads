@@ -1,0 +1,30 @@
+id: pm-beads-coverage-timeout
+title: A release check that runs out of time fails without a reason
+description: "CI Deep of 2026-12-29 failed twice in the coverage step without a message. The test run exceeds its time limit on a busy machine, and the gate shows the reason only when the tests wrote nothing to stderr. One test takes 37 of the 47 minutes: 512 random sequences in a single file, which read every item one by one twelve times per sequence."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2026-12-29T16:14:17.080Z"
+updated_at: "2026-12-29T16:14:31.476Z"
+closed_at: "2026-12-29T16:14:30.103Z"
+completed_at: "2026-12-29T16:14:30.103Z"
+author: claude-orchestrator
+estimated_minutes: 60
+acceptance_criteria: "The gate names a run that broke off, and the coverage step has room below its limit"
+repro_steps: gh run view 52526761097 -R unbraind/pm-beads --log-failed
+resolution: "The gate always adds the error of the run to its output. The model reads the items with one list, and two test files share the 512 sequences, so that they run at the same time."
+expected_result: The log ends with the reason
+actual_result: Both halves pass at full depth under coverage in 292 seconds on the loaded host (2211 seconds in the failed run). A test covers the message.
+files[5]{path,scope}:
+  scripts/coverage-gate.ts,project
+  test/gates-scripts.test.ts,project
+  test/outgoing-properties-second.test.ts,project
+  test/outgoing-properties.test.ts,project
+  test/support/outgoing-model.ts,project
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npm run build && node --test test/outgoing-properties.test.ts,project,claude-orchestrator,"2026-12-29T16:14:26.127Z",local_mutation,fix/coverage-gate-names-timeout
+  npm run build && node --test test/outgoing-properties-second.test.ts,project,claude-orchestrator,"2026-12-29T16:14:27.335Z",local_mutation,fix/coverage-gate-names-timeout
+  npm run build && node --test test/gates-scripts.test.ts,project,claude-orchestrator,"2026-12-29T16:14:28.727Z",local_mutation,fix/coverage-gate-names-timeout
+close_reason: "A release check that runs out of time fails without a reason: repaired"
+body: ""
