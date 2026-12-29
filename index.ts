@@ -63,6 +63,7 @@ import { commandsWithPackageTypes, trackerClient, trackerTypes } from "./workspa
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawnPm } from "./running-pm.ts";
+import { beadsStatuses } from "./status.ts";
 
 
 
@@ -2240,7 +2241,8 @@ async function readWorkspaceItems(pmRoot: string, optional = false): Promise<PmI
     if (optional) return [];
     return readPmItems(pmRoot);
   }
-  return (await trackerClient(pmRoot).listAllComplete({ includeBody: true })).items as PmItem[];
+  const { items } = await trackerClient(pmRoot).listAllComplete({ includeBody: true }), statusOf = await beadsStatuses(pmRoot);
+  return (items as PmItem[]).map((item) => ({ ...item, status: statusOf(item.status) }));
 }
 
 /** Translate certified rows without making assumptions about their addressing or storage. */

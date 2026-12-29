@@ -157,6 +157,10 @@ reason of a block and the fields of your project, so an export leaves them out. 
 value is named during the import; `pm beads sidecar` can keep it. A sidecar that has one
 of the fields above does not replace what the export says.
 
+A status of your own (`pm schema add-status shipped --role terminal`) is exported as the Beads status with the same
+role: a finished one as `closed` or `canceled`, an active one as `in_progress`, and so on. When such an export is
+imported again with `--upsert`, the item keeps its own status.
+
 Beads keeps a deleted issue as a row with the status `tombstone`. Such rows, and links to
 them, count nowhere: not in the import, the checks, a snapshot, a sidecar or a comparison.
 The import says how many it left out. `deferred` becomes `blocked`, `hooked`
