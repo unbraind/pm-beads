@@ -14,6 +14,8 @@ export async function beadsStatuses(pmRoot: string): Promise<(status: string | u
     if (status === undefined) return undefined;
     const id = normalizeStatusInput(status, registry) ?? status;
     if (SHARED.has(id)) return id;
+    // The status that new items get is open work, although it can have the active role as well.
+    if (id === registry.open_status) return "open";
     if (registry.terminal_canceled_statuses.has(id)) return "canceled";
     if (registry.terminal_statuses.has(id)) return "closed";
     if (registry.blocked_statuses.has(id)) return "blocked";

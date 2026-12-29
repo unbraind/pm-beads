@@ -2219,7 +2219,8 @@ export function pmItemToBead(item: PmItem, pmToBead: Map<string, string>, preser
  * Applies the same id-preservation, dependency translation and row filtering
  * the on-disk exporter uses. Extracted from `runExport` so the diff command
  * can compare a file against the live workspace without writing to stdout/a
- * file or duplicating any mapping logic.
+ * file or duplicating any mapping logic. This older, synchronous way knows only
+ * the statuses of pm; the commands read the status registry of the project, too.
  *
  * @param spawn - Injectable shell-out seam over the `pm list --all` read (tests
  *                substitute a canned real envelope); defaults to the real
