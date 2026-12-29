@@ -1,0 +1,28 @@
+id: pm-beads-upsert-own-ids
+title: pm beads import --upsert doubles items that the project itself exported
+description: "The export writes the pm id for an item without a Beads id. When the edited file comes back with --upsert, the import looked only for stored Beads ids, found none and created every item a second time."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2026-12-29T01:48:35.519Z"
+updated_at: "2026-12-29T02:48:52.001Z"
+closed_at: "2026-12-29T02:27:11.792Z"
+completed_at: "2026-12-29T02:27:11.792Z"
+author: claude-orchestrator
+estimated_minutes: 90
+acceptance_criteria: "--upsert finds an item without a Beads id by its pm id; a record of another project with the same id and another time of creation becomes a new item; dry-run and the merge strategies agree; README names the rule"
+repro_steps: pm create Task A; pm beads export > a.jsonl; pm beads import a.jsonl --upsert; pm list
+resolution: "The import with --upsert also matches a record with an item that has no Beads id by the pm id, if the time of creation is the same or missing in the record. An own item gets no Beads id by that."
+expected_result: One item
+actual_result: "An edited export of an epic and two tasks updates the same three items, with parent and dependency. A record with the same id and another time becomes a new item. 187 tests of the affected files pass."
+comments[1]{created_at,author,text}:
+  "2026-12-29T02:48:52.000Z",claude-orchestrator,"Review: the match is decided per record now, not per id. Two records with one id in a file are told apart by their time, and a record with the time of the own item finds it also when an imported item has the same id as its Beads id."
+files[3]{path,scope}:
+  index.ts,project
+  README.md,project
+  test/own-export.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/own-export.test.ts,project,claude-orchestrator,"2026-12-29T01:48:49.756Z",local_mutation,fix/upsert-own-ids
+close_reason: The import with upsert finds the items of the own project
+body: ""
