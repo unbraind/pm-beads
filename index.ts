@@ -1076,14 +1076,15 @@ function assertImportParentGraph(records: BeadsItem[], items: PmItem[], existing
   // Input references are external first; native fallback cannot overwrite an external alias.
   for (const [external, item] of buildBeadIndex(items)) identities.set(external, tokens.get(item.pmId)!);
   const targets = new Map([...existing].map(([id, item]) => [id, tokens.get(item.pmId)!]));
+  const itemsById = new Map(items.map(item => [item.id, item])), waiting = new Set([...legacy].map(id => tokens.get(id!)));
   const edits: Array<{ token: string; row: BeadsItem; create: boolean }> = [];
   for (const [index, row] of records.entries()) {
     if (!beadPassesFilter(row, opts.typeOverride, opts.filter)) continue;
     const id = opts.preserveIds ? normalizeBeadKey(row.id) : undefined;
-    const matched = opts.upsert && id ? targets.get(id) : undefined;
-    if (matched && (opts.mergeStrategy === "skip" || legacy.has(existing.get(id!)?.pmId ?? ""))) continue;
+    const matched = opts.upsert && id ? matchRecord(row, targets, itemsById, item => tokens.get(item.id!)!) : undefined;
+    if (matched && (opts.mergeStrategy === "skip" || waiting.has(matched))) continue;
     const token = matched ?? `incoming${index}`;
-    if (id) { identities.set(id, token); if (opts.upsert) targets.set(id, token); }
+    if (id) { identities.set(id, token); if (!matched) targets.set(id, token); }
     edits.push({ token, row, create: !matched });
   }
   const changed = new Set<string>();
@@ -1265,6 +1266,8 @@ export interface ExistingBeadItem {
   pmId: string;
   /** The item's current pm status, so the update can skip a no-op status write. */
   status?: string;
+  /** Whether it is an item of the project that has no Beads id, found by its pm id. */
+  own?: true;
 }
 
 // Build a bead-id → existing-item index from the current workspace so an
@@ -1287,13 +1290,25 @@ export function buildBeadIndex(items: PmItem[]): Map<string, ExistingBeadItem> {
 }
 
 /**
- * Whether a record is the export of an item that has no Beads id. Such an item
- * leaves the project under its pm id. Another project can have the same id by
- * chance, so a record that names another time of creation is another item.
+ * Find the item that a record updates.
+ *
+ * An item without a Beads id leaves the project under its pm id. Another project
+ * can have the same id by chance, so the time of creation decides: a record with
+ * the time of the own item is that item, also when an imported item has the id as
+ * its Beads id. A record with another time is never the own item, and one without
+ * a time is it only when no imported item has the id.
+ *
+ * @param byBeadId - What is known under each Beads id, from the project and from earlier records.
+ * @param items - The items of the project by their pm id.
+ * @param own - Makes the answer for an item of the project.
  */
-function isOwnExport(record: BeadsItem, item: PmItem): boolean {
-  if (decodeBeadId(item) !== undefined) return false;
-  return !record.created_at || Date.parse(record.created_at) === Date.parse(item.created_at ?? "");
+function matchRecord<T>(record: BeadsItem, byBeadId: ReadonlyMap<string, T>, items: ReadonlyMap<string | undefined, PmItem>, own: (item: PmItem) => T): T | undefined {
+  const id = normalizeBeadKey(record.id);
+  if (id === undefined) return undefined;
+  const item = items.get(id);
+  const native = item !== undefined && decodeBeadId(item) === undefined ? item : undefined;
+  if (!record.created_at) return byBeadId.get(id) ?? (native && own(native));
+  return native && Date.parse(record.created_at) === Date.parse(String(native.created_at)) ? own(native) : byBeadId.get(id);
 }
 
 // Read a Beads JSONL file and run the structural validator over it,
@@ -1500,10 +1515,10 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
     : new Map<string, ExistingBeadItem>();
 
   const itemsBefore = new Map(relationshipItems.map(item => [item.id, item]));
-  if (opts.upsert) for (const record of records) {
-    const id = normalizeBeadKey(record.id), own = id === undefined ? undefined : itemsBefore.get(id);
-    if (own && !existingIndex.has(id!) && isOwnExport(record, own)) existingIndex.set(id!, { pmId: own.id!, status: own.status });
-  }
+  // The own items as they are now: a second record for one of them finds the status that the first one wrote.
+  const ownItems = new Map<string, ExistingBeadItem>();
+  const existingFor = (record: BeadsItem): ExistingBeadItem | undefined => opts.upsert && opts.preserveIds
+    ? matchRecord(record, existingIndex, itemsBefore, item => ownItems.get(item.id!) ?? { pmId: item.id!, status: item.status, own: true }) : undefined;
   // Map of original bead id -> the pm id we created/updated for it (wires deps).
   const beadToPm = new Map<string, string>();
   for (const item of relationshipItems) {
@@ -1533,7 +1548,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       const key = beadId;
       if (!key) continue;
 
-      const existing = existingIndex.get(key);
+      const existing = existingFor(item);
       if (existing) {
         throw new CommandError(
           `merge-strategy "fail": bead "${beadId}" is already imported as ${existing.pmId}; aborting before any writes.`,
@@ -1582,7 +1597,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       // either, so it must not be validated. The gate has to mirror what the
       // loop writes exactly: every record it checks that the loop would leave
       // alone is a refusal of an import that would have succeeded.
-      .filter((row) => !(opts.upsert && opts.mergeStrategy === "skip" && row.id !== undefined && existingIndex.has(row.id)))
+      .filter((row) => !(opts.mergeStrategy === "skip" && existingFor(row.item)))
       .filter((row) => row.id !== undefined && !isEncodableBeadId(row.id));
     if (unencodable.length > 0) {
       const detail = unencodable
@@ -1634,7 +1649,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       const baseDescription = typeof item.description === "string" ? item.description : title;
       const blockers = extractBlockerIds(item);
       const key = beadId;
-      const existing = opts.upsert && key ? existingIndex.get(key) : undefined;
+      const existing = existingFor(item);
       const existingPmId = existing?.pmId;
       const matched = Boolean(existingPmId);
 
@@ -1713,7 +1728,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           appendPlanningArgs(updArgs, item, true);
           updArgs.push(...textArgs(item, before), ...closingArgs(closing, status, { ...before, status: existing?.status }));
           // A matched upsert necessarily has the normalized source id used by the index. An item of this project needs none.
-          if (beadId !== existingPmId) updArgs.push("--bead-id", beadId!);
+          if (!existing?.own) updArgs.push("--bead-id", beadId!);
           let result = await mutateImportedItem(updArgs, pmRoot, description, opts.author);
           // `pm create` maps synonym types (bug -> Issue, story -> Feature, ...)
           // through its fallback table, but `pm update` validates types strictly.
@@ -1748,7 +1763,9 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             await closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
           }
           updated++;
-          if (key) existingIndex.set(key, { pmId, status });
+          // An own item stays apart from the Beads ids, or a record of another project with its id would find it.
+          if (existing?.own) ownItems.set(pmId, { ...existing, status });
+          else existingIndex.set(key!, { pmId, status });
         } else {
           // `closed` cannot be sent to `pm create` (close_reason_required
           // under pm-cli >= 2026.8.3); create in the default non-terminal

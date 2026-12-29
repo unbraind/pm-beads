@@ -6,7 +6,7 @@ status: closed
 priority: 1
 tags: []
 created_at: "2026-12-29T01:48:35.519Z"
-updated_at: "2026-12-29T02:27:16.859Z"
+updated_at: "2026-12-29T02:48:52.001Z"
 closed_at: "2026-12-29T02:27:11.792Z"
 completed_at: "2026-12-29T02:27:11.792Z"
 author: claude-orchestrator
@@ -16,6 +16,8 @@ repro_steps: pm create Task A; pm beads export > a.jsonl; pm beads import a.json
 resolution: "The import with --upsert also matches a record with an item that has no Beads id by the pm id, if the time of creation is the same or missing in the record. An own item gets no Beads id by that."
 expected_result: One item
 actual_result: "An edited export of an epic and two tasks updates the same three items, with parent and dependency. A record with the same id and another time becomes a new item. 187 tests of the affected files pass."
+comments[1]{created_at,author,text}:
+  "2026-12-29T02:48:52.000Z",claude-orchestrator,"Review: the match is decided per record now, not per id. Two records with one id in a file are told apart by their time, and a record with the time of the own item finds it also when an imported item has the same id as its Beads id."
 files[3]{path,scope}:
   index.ts,project
   README.md,project

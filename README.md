@@ -187,7 +187,7 @@ stable key, so `--upsert` rejects that combination.
 their pm id, and `--upsert` finds them again by it. You can export, edit the file
 and import it back. The time in `created_at` has to match, because a file of
 another project can hold the same id by chance; such a record becomes a new item.
-A record without `created_at` counts as the own item.
+A record without `created_at` counts as the own item, unless an imported item has the id.
 
 ## Validate
 

@@ -29,9 +29,28 @@ test("a record with the same id and another time of creation is another item", a
   const all = await items();
   assert.equal(all.find(({ id }) => id === soil)?.title, "Buy soil");
   assert.deepEqual(all.filter(({ bead_id }) => bead_id === soil).map(({ title }) => title), ["From another project"]);
-  // From now on the id belongs to the imported item, also without a time.
+  // Without a time, the id now belongs to the imported item. The own time still finds the own item.
   await load([{ id: soil, title: "Renamed there", issue_type: "task", status: "open" }], { upsert: true });
-  assert.deepEqual((await items()).map(({ title }) => title).sort(), ["Buy soil", "Garden", "Plant roses", "Renamed there"]);
+  await load([{ id: soil, title: "Buy more soil", issue_type: "task", status: "open", created_at: all.find(({ id }) => id === soil)!.created_at }], { upsert: true });
+  assert.deepEqual((await items()).map(({ title }) => title).sort(), ["Buy more soil", "Garden", "Plant roses", "Renamed there"]);
+});
+
+test("two records with one id in a file are told apart by their time", async t => {
+  const { load, items, said, soil, epic } = await project(t);
+  const own = { id: soil, title: "Buy more soil", issue_type: "task", status: "in_progress", created_at: (await items()).find(({ id }) => id === soil)!.created_at };
+  const foreign = { id: soil, title: "From another project", issue_type: "task", status: "open", created_at: "2025-01-01T00:00:00Z", parent: epic };
+  await load([own, foreign], { upsert: true, "dry-run": true });
+  assert.deepEqual(said.filter(line => line.startsWith("  [dry-run]")).map(line => line.trim().split(" ")[1]), ["update", "create"]);
+  await load([own, foreign, { ...own, title: "Buy the best soil" }], { upsert: true });
+  const all = await items();
+  assert.equal(all.length, 4);
+  const { title, status, parent } = all.find(({ id }) => id === soil)!;
+  assert.deepEqual([title, status, parent], ["Buy the best soil", "in_progress", undefined]);
+  const imported = all.find(({ bead_id }) => bead_id === soil)!;
+  assert.deepEqual([imported.title, imported.parent], ["From another project", epic]);
+  await load([foreign, { title: "Without an id", issue_type: "task", status: "open" }], { upsert: true, "merge-strategy": "skip" });
+  await load([{ ...foreign, title: "Changed there", created_at: undefined }], { upsert: true });
+  assert.deepEqual((await items()).map(item => item.title).sort(), ["Buy the best soil", "Changed there", "Garden", "Plant roses", "Without an id"]);
 });
 
 test("a record without a time of creation, and every merge strategy, finds the own item", async t => {
