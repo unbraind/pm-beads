@@ -62,7 +62,7 @@ import { commandsWithPackageTypes, trackerClient, trackerTypes } from "./workspa
 // imports its binding the same way every other fleet package does.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnPm } from "./running-pm.ts";
 
 
 
@@ -1393,7 +1393,7 @@ async function mutateImportedItem(args: string[], pmRoot: string, description: s
   try { await assertInitializedTracker(pmRoot); }
   catch {
     // Older hosts and unreadable SDK roots retain the canonical CLI error path.
-    return spawnSync("pm", args, { encoding: "utf-8" });
+    return spawnPm(args, { encoding: "utf-8" });
   }
   const start = args.findIndex(token => token === "create" || token === "update" || token === "close");
   const command = args[start];
@@ -2097,7 +2097,7 @@ export type PmListAllSpawn = (args: string[], maxBuffer: number) => PmListAllSpa
  * Exported for tests: the ENOENT normalisation arms are unreachable through
  * the injected-seam tests, which never touch the real spawn. */
 export function spawnPmListAll(args: string[], maxBuffer: number): PmListAllSpawnResult {
-  const result = spawnSync("pm", args, { encoding: "utf-8", maxBuffer });
+  const result = spawnPm(args, { encoding: "utf-8", maxBuffer });
   // With `encoding: "utf-8"`, spawnSync reports stdout/stderr as decoded
   // strings — but a failed start (ENOENT and friends) leaves them `undefined`
   // at runtime even though TypeScript's overload types say `string`. The seam
@@ -2113,7 +2113,7 @@ export function spawnPmListAll(args: string[], maxBuffer: number): PmListAllSpaw
 
 /** Persist the runtime field registration for child mutations that disable extension loading. */
 function registerBeadIdentityField(pmRoot: string, author: string): void {
-  const result = spawnSync("pm", ["--path", pmRoot, "--author", author, "--no-extensions", "schema", "add-field", "bead_id", "--type", "string", "--commands", "create,update", "--cli-flag", "bead-id"], { encoding: "utf8" });
+  const result = spawnPm(["--path", pmRoot, "--author", author, "--no-extensions", "schema", "add-field", "bead_id", "--type", "string", "--commands", "create,update", "--cli-flag", "bead-id"], { encoding: "utf-8" });
   if (result.status !== 0) throw new CommandError(result.stderr || "Could not register Beads identity field.");
 }
 
