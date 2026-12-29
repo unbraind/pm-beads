@@ -24,6 +24,7 @@ import {
 
 import { RECONCILE_FIELDS, compareBeadsIdentities, checkBeadsSchema, BEADS_RECORDS_SCHEMA, BEADS_ACKNOWLEDGEMENT_SCHEMA,
   type ReconcileField, type SnapshotFields, type SnapshotRecord, type BeadsAcknowledgement, type LiveSnapshotRecord } from "./snapshot-schema.ts";
+import { beadsStatuses } from "./status.ts";
 export { RECONCILE_FIELDS, type ReconcileField, type SnapshotFields, type SnapshotRecord, type BeadsAcknowledgement, type LiveSnapshotRecord } from "./snapshot-schema.ts";
 /** Field conflict with all three canonical values; null denotes item absence. */
 export interface BeadsFieldConflict {
@@ -224,7 +225,8 @@ async function sourceIdentities(pmRoot: string, source: string, records: readonl
 /** Read the certified corpus and bind source aliases to core identities and history versions. */
 export async function readLiveBeadsSnapshot(pmRoot: string, source?: string, records: readonly SnapshotRecord[] = [], bindings: Readonly<Record<string, string>> = {}, author?: string, schema: 1 | 2 = 2): Promise<LiveSnapshotRecord[]> {
   const client = trackerClient(pmRoot, beadsMutationAuthor(author));
-  const { items } = await client.listAllComplete();
+  const stored = (await client.listAllComplete()).items, statusOf = await beadsStatuses(pmRoot);
+  const items = stored.map((item) => ({ ...item, status: statusOf(item.status)! }));
   reportLegacyBeadIdentities(items);
   const translated = source === undefined
     ? new Map(items.map(item => [item.id, decodeBeadId(item as PmItem) ?? item.id]))

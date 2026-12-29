@@ -1,0 +1,27 @@
+id: pm-beads-own-status
+title: Finished work in a status of the project's own is exported as open
+description: "beads export knows six statuses of pm and writes open for every other one. An item in a finished status of the project's own (pm schema add-status shipped --role terminal) reaches Beads as open work, without its reason. Importing that export with --upsert opens the item again."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2026-12-29T12:50:45.775Z"
+updated_at: "2026-12-29T12:50:55.410Z"
+closed_at: "2026-12-29T12:50:54.175Z"
+completed_at: "2026-12-29T12:50:54.175Z"
+author: claude-orchestrator
+estimated_minutes: 60
+acceptance_criteria: The export uses the Beads status with the same role; importing an own export keeps the status of every item
+repro_steps: pm schema add-status shipped --role terminal; pm update <id> --status shipped; pm beads export; pm beads import <file> --upsert
+resolution: "status.ts reads the status registry and finds the Beads status by the role. Items get it where the project is read, so the export, the filter, the diff and the import compare the same value."
+expected_result: "The record says closed, and the item is still shipped"
+actual_result: A test with five statuses of the project's own covers the export and the way back. Without the repair all five are open.
+files[4]{path,scope}:
+  index.ts,project
+  README.md,project
+  status.ts,project
+  test/own-status.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npm run build && node --test test/own-status.test.ts,project,claude-orchestrator,"2026-12-29T12:50:53.065Z",local_mutation,fix/own-finished-status
+close_reason: "Finished work in a status of the project's own is exported as open: repaired"
+body: ""

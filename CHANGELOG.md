@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Finished work in a status of the project's own is exported as open ([pm-beads-own-status](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-own-status.toon))
 - Reading and the first import work with the first pm on the PATH instead of the running one ([pm-beads-running-pm](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-running-pm.toon))
 
 ## 2026.12.29 - 2026-12-29

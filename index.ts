@@ -63,6 +63,7 @@ import { commandsWithPackageTypes, trackerClient, trackerTypes } from "./workspa
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawnPm } from "./running-pm.ts";
+import { beadsStatuses } from "./status.ts";
 
 
 
@@ -2218,7 +2219,8 @@ export function pmItemToBead(item: PmItem, pmToBead: Map<string, string>, preser
  * Applies the same id-preservation, dependency translation and row filtering
  * the on-disk exporter uses. Extracted from `runExport` so the diff command
  * can compare a file against the live workspace without writing to stdout/a
- * file or duplicating any mapping logic.
+ * file or duplicating any mapping logic. This older, synchronous way knows only
+ * the statuses of pm; the commands read the status registry of the project, too.
  *
  * @param spawn - Injectable shell-out seam over the `pm list --all` read (tests
  *                substitute a canned real envelope); defaults to the real
@@ -2240,7 +2242,8 @@ async function readWorkspaceItems(pmRoot: string, optional = false): Promise<PmI
     if (optional) return [];
     return readPmItems(pmRoot);
   }
-  return (await trackerClient(pmRoot).listAllComplete({ includeBody: true })).items as PmItem[];
+  const { items } = await trackerClient(pmRoot).listAllComplete({ includeBody: true }), statusOf = await beadsStatuses(pmRoot);
+  return (items as PmItem[]).map((item) => ({ ...item, status: statusOf(item.status) }));
 }
 
 /** Translate certified rows without making assumptions about their addressing or storage. */
