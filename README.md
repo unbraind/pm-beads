@@ -183,6 +183,12 @@ status that is already terminal (e.g. `closed`) is not re-sent (which would
 otherwise demand `--force`). Items imported with `--no-preserve-ids` have no
 stable key, so `--upsert` rejects that combination.
 
+**Items of your own project** have no Beads id. `pm beads export` writes them with
+their pm id, and `--upsert` finds them again by it. You can export, edit the file
+and import it back. The time in `created_at` has to match, because a file of
+another project can hold the same id by chance; such a record becomes a new item.
+A record without `created_at` counts as the own item.
+
 ## Validate
 
 ### `pm beads validate <file>`

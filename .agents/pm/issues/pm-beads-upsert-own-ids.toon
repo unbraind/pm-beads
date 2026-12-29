@@ -1,0 +1,21 @@
+id: pm-beads-upsert-own-ids
+title: pm beads import --upsert doubles items that the project itself exported
+description: "The export writes the pm id for an item without a Beads id. When the edited file comes back with --upsert, the import looked only for stored Beads ids, found none and created every item a second time."
+type: Issue
+status: in_progress
+priority: 1
+tags: []
+created_at: "2026-12-29T01:48:35.519Z"
+updated_at: "2026-12-29T02:25:29.906Z"
+author: claude-orchestrator
+estimated_minutes: 90
+acceptance_criteria: "--upsert finds an item without a Beads id by its pm id; a record of another project with the same id and another time of creation becomes a new item; dry-run and the merge strategies agree; README names the rule"
+repro_steps: pm create Task A; pm beads export > a.jsonl; pm beads import a.jsonl --upsert; pm list
+expected_result: One item
+files[3]{path,scope}:
+  index.ts,project
+  README.md,project
+  test/own-export.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/own-export.test.ts,project,claude-orchestrator,"2026-12-29T01:48:49.756Z",local_mutation,fix/upsert-own-ids
+body: ""

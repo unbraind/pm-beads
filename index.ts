@@ -1286,6 +1286,16 @@ export function buildBeadIndex(items: PmItem[]): Map<string, ExistingBeadItem> {
   return index;
 }
 
+/**
+ * Whether a record is the export of an item that has no Beads id. Such an item
+ * leaves the project under its pm id. Another project can have the same id by
+ * chance, so a record that names another time of creation is another item.
+ */
+function isOwnExport(record: BeadsItem, item: PmItem): boolean {
+  if (decodeBeadId(item) !== undefined) return false;
+  return !record.created_at || Date.parse(record.created_at) === Date.parse(item.created_at ?? "");
+}
+
 // Read a Beads JSONL file and run the structural validator over it,
 // cross-checking dependency edges against the workspace when a pm root is
 // supplied. Returns the full ValidationReport (does NOT throw on errors) so
@@ -1490,6 +1500,10 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
     : new Map<string, ExistingBeadItem>();
 
   const itemsBefore = new Map(relationshipItems.map(item => [item.id, item]));
+  if (opts.upsert) for (const record of records) {
+    const id = normalizeBeadKey(record.id), own = id === undefined ? undefined : itemsBefore.get(id);
+    if (own && !existingIndex.has(id!) && isOwnExport(record, own)) existingIndex.set(id!, { pmId: own.id!, status: own.status });
+  }
   // Map of original bead id -> the pm id we created/updated for it (wires deps).
   const beadToPm = new Map<string, string>();
   for (const item of relationshipItems) {
@@ -1698,8 +1712,8 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           written = tagsNow ?? JSON.stringify(before?.tags ?? []);
           appendPlanningArgs(updArgs, item, true);
           updArgs.push(...textArgs(item, before), ...closingArgs(closing, status, { ...before, status: existing?.status }));
-          // A matched upsert necessarily has the normalized source id used by the index.
-          updArgs.push("--bead-id", beadId!);
+          // A matched upsert necessarily has the normalized source id used by the index. An item of this project needs none.
+          if (beadId !== existingPmId) updArgs.push("--bead-id", beadId!);
           let result = await mutateImportedItem(updArgs, pmRoot, description, opts.author);
           // `pm create` maps synonym types (bug -> Issue, story -> Feature, ...)
           // through its fallback table, but `pm update` validates types strictly.
