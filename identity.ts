@@ -1,12 +1,13 @@
 /** Structured Beads provenance and the narrowly scoped historical envelope reader. */
 import {
-  PmClient, preserveMutationStdinTokenFields, hashDocument, runUpdate, runWithActiveExtensions, setActiveExtensionHooks,
-  PmCliError, EXIT_CODE, type PmClientFullMutationOptions, type ItemDocument,
+  preserveMutationStdinTokenFields, hashDocument, runUpdate, setActiveExtensionHooks,
+  PmCliError, EXIT_CODE, type PmClient, type PmClientFullMutationOptions, type ItemDocument,
 } from "@unbrained/pm-cli/sdk";
 import type { ExtensionApi } from "@unbrained/pm-cli/sdk/authoring";
 import { readBeadsItemDocument } from "./item-access.ts";
 import { beadsMutationAuthor } from "./mutation.ts";
 import { isEncodableBeadId } from "./contracts.ts";
+import { inOwnScope, trackerClient } from "./workspace.ts";
 
 /** Decode only the exact suffix emitted by the former encoder, never embedded or body markers. */
 export function legacyBeadIdentity(description: string | undefined): { id: string; description: string } | undefined {
@@ -51,7 +52,7 @@ export interface BeadsIdentityMigrationReceipt {
 /** Migrate only explicitly, deriving values and the revision guard from the same document. */
 export async function migrateBeadIdentities(pmRoot: string, author?: string, options: BeadsIdentityMigrationOptions = {}): Promise<BeadsIdentityMigrationReceipt> {
   author = beadsMutationAuthor(author);
-  const client = new PmClient({ pmRoot, noExtensions: true, author });
+  const client = trackerClient(pmRoot, author);
   const { items } = await client.listAllComplete();
   const receipt: BeadsIdentityMigrationReceipt = { dryRun: !options.apply, pending: [], migrated: [], skipped: [] };
   for (const item of items) {
@@ -77,7 +78,7 @@ export async function migrateBeadIdentities(pmRoot: string, author?: string, opt
     try {
       // The native lifecycle operation uses this request's guard registry.
       // High-level SDK dispatch opens a new scope and drops this in-memory guard.
-      await runWithActiveExtensions({ path: pmRoot, noExtensions: true }, async () => {
+      await inOwnScope(pmRoot, async () => {
         setActiveExtensionHooks({ beforeCommand: [], afterCommand: [], onRead: [], onWrite: [], onIndex: [],
           beforeMutation: [{ layer: "project", name: "beads-identity-revision", run: async context => {
             await options.onTransition?.("locked", item.id);

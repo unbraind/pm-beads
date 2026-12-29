@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- pm beads export leaves out items whose type comes from another package ([pm-beads-package-types](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-package-types.toon))
 - The export leaves out why and when an issue ended, and a transfer can get stuck ([pm-beads-closing-evidence](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-closing-evidence.toon))
 
 ### Other

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, mkdir, rm, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  PmClient, preserveMutationStdinTokenFields, commitWorkspaceTransaction,
+  preserveMutationStdinTokenFields, commitWorkspaceTransaction,
   writeFileAtomic, parseTags, resolveTypeSynonym,
   type CommitWorkspaceTransactionOptions,
   type WorkspaceTransactionStep, type PmClientFullMutationOptions, type Dependency,
@@ -12,6 +12,7 @@ import type { ExtensionApi, CommandHandlerContext } from "@unbrained/pm-cli/sdk/
 import { allocateBeadsItemId, readBeadsItemHistory } from "./item-access.ts";
 import { beadsMutationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
 import { ensureBeadIdentityField, reportLegacyBeadIdentities, legacyBeadIdentity } from "./identity.ts";
+import { trackerClient } from "./workspace.ts";
 import { assertBeadsParentGraph } from "./parents.ts";
 import { CommandError, DIFF_FIELDS } from "./contracts.ts";
 import { withoutDeleted } from "./texts.ts";
@@ -222,7 +223,7 @@ async function sourceIdentities(pmRoot: string, source: string, records: readonl
 }
 /** Read the certified corpus and bind source aliases to core identities and history versions. */
 export async function readLiveBeadsSnapshot(pmRoot: string, source?: string, records: readonly SnapshotRecord[] = [], bindings: Readonly<Record<string, string>> = {}, author?: string, schema: 1 | 2 = 2): Promise<LiveSnapshotRecord[]> {
-  const client = new PmClient({ pmRoot, noExtensions: true, author: beadsMutationAuthor(author) });
+  const client = trackerClient(pmRoot, beadsMutationAuthor(author));
   const { items } = await client.listAllComplete();
   reportLegacyBeadIdentities(items);
   const translated = source === undefined
@@ -397,7 +398,7 @@ export async function applyBeadsReconciliation(pmRoot: string, plan: BeadsReconc
   const reserved = await readReserved();
   for (const change of plan.changes) if (change.kind === "create") ids.set(change.id, reserved[change.id]);
   const rows = new Map(plan.incoming.map(row => [row.id, row]));
-  const client = new PmClient({ pmRoot, author, noExtensions: true });
+  const client = trackerClient(pmRoot, author);
   for (const change of plan.changes) {
     if (change.kind !== "update" || !change.fields.includes("description")) continue;
     const item = (await client.get(ids.get(change.id)!)).item;

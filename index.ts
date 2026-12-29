@@ -51,9 +51,10 @@ import { registerForecastCommands, assertBeadsDialectImportable, readBeadsProduc
 export * from "./forecast.ts";
 import { registerRepairCommands } from "./repair.ts";
 export * from "./repair.ts";
-import { inspectCompleteListResult, PmClient, preserveMutationStdinTokenFields, resolveTypeSynonym, suppressHostOutput, listAllItemMetadata, readSettings, resolveItemTypeRegistry, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
+import { inspectCompleteListResult, preserveMutationStdinTokenFields, resolveTypeSynonym, suppressHostOutput, listAllItemMetadata, readSettings, assertInitializedTracker, PmCliError, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
 import { beadsMutationAuthor, sourceDependency } from "./mutation.ts";
 import { legacyBeadIdentity, reportLegacyBeadIdentities, registerIdentityMigrationCommand } from "./identity.ts";
+import { commandsWithPackageTypes, trackerClient, trackerTypes } from "./workspace.ts";
 // Top-level SDK runtime import. This fleet once believed extensions could not
 // resolve `@unbrained/pm-cli` at runtime and hid SDK access behind inline
 // dynamic-import shims laundered through `any`; that premise was disproven (a
@@ -943,7 +944,7 @@ async function readWorkspaceBeadIds(pmRoot: string): Promise<Set<string> | undef
     // Without the workspace settings the SDK reads only the built-in item types.
     const settings = await readSettings(pmRoot);
     items = metadataToPmItems(await listAllItemMetadata(pmRoot, settings.item_format,
-      resolveItemTypeRegistry(settings).type_to_folder, undefined, settings.schema));
+      trackerTypes(settings).type_to_folder, undefined, settings.schema));
   } catch {
     /* SDK store read failed — fall back to the CLI read path below. */
   }
@@ -1182,13 +1183,13 @@ export function beadCloseReason(bead: BeadsItem, beadId: string | undefined): st
  * completion time instead of the import time. Throws on failure so the caller
  * counts the record as failed exactly like a failed create/update.
  */
-function closeImportedItem(
+async function closeImportedItem(
   pmRoot: string,
   pmId: string,
   bead: BeadsItem,
   beadId: string | undefined,
   author: string,
-): void {
+): Promise<void> {
   const closeArgs = [
     "--path", pmRoot,
     "--json",
@@ -1199,7 +1200,7 @@ function closeImportedItem(
   ];
   const { completed_at: completedAt } = namedClosing(bead);
   if (completedAt) closeArgs.push("--completed-at", completedAt);
-  const close = spawnSync("pm", closeArgs, { encoding: "utf-8" });
+  const close = await mutateImportedItem(closeArgs, pmRoot, undefined, author);
   if (close.status !== 0) {
     throw new Error(close.stderr?.trim() || close.error?.message || "pm close failed");
   }
@@ -1369,8 +1370,8 @@ async function mutateImportedItem(args: string[], pmRoot: string, description: s
     // Older hosts and unreadable SDK roots retain the canonical CLI error path.
     return spawnSync("pm", args, { encoding: "utf-8" });
   }
-  const start = args.findIndex(token => token === "create" || token === "update");
-  const command = args[start] === "create" ? "create" : "update";
+  const start = args.findIndex(token => token === "create" || token === "update" || token === "close");
+  const command = args[start];
   const options: PmClientFullMutationOptions = description === undefined ? {} : { description };
   for (let i = start + (command === "create" ? 1 : 2); i < args.length; i++) {
     const flag = args[i];
@@ -1382,9 +1383,12 @@ async function mutateImportedItem(args: string[], pmRoot: string, description: s
     else options[key] = value;
   }
   preserveMutationStdinTokenFields(options, ["description", "body", "acceptanceCriteria"]);
-  const client = new PmClient({ pmRoot, author, noExtensions: true });
+  const client = trackerClient(pmRoot, author);
   try {
-    const result = command === "create" ? await client.create(options) : await client.update(args[start + 1], options);
+    const { reason, completedAt } = options as { reason?: string; completedAt?: string };
+    const result = command === "create" ? await client.create(options)
+      : command === "close" ? await client.close(args[start + 1], reason!, { author, completedAt })
+      : await client.update(args[start + 1], options);
     return { status: 0, stdout: JSON.stringify(result), stderr: "", error: undefined };
   } catch (error) {
     const message = errorMessage(error);
@@ -1727,7 +1731,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           // item is already closed so a re-import stays idempotent and does
           // not append a second bogus close.
           if (routeCloseUpdate && existing?.status !== "closed") {
-            closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
+            await closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
           }
           updated++;
           if (key) existingIndex.set(key, { pmId, status });
@@ -1773,7 +1777,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           if (!created) throw new Error("could not determine created pm id");
           pmId = created;
           if (routeCloseCreate) {
-            closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
+            await closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
           }
           // Record so a later record in the same file can upsert onto it too.
           if (key) existingIndex.set(key, { pmId, status });
@@ -2205,7 +2209,7 @@ async function readWorkspaceItems(pmRoot: string, optional = false): Promise<PmI
     if (optional) return [];
     return readPmItems(pmRoot);
   }
-  return (await new PmClient({ pmRoot, noExtensions: true }).listAllComplete({ includeBody: true })).items as PmItem[];
+  return (await trackerClient(pmRoot).listAllComplete({ includeBody: true })).items as PmItem[];
 }
 
 /** Translate certified rows without making assumptions about their addressing or storage. */
@@ -2876,7 +2880,8 @@ export default defineExtension({
   name: "pm-beads",
   version: "2026.12.28",
 
-  activate(api: ExtensionApi) {
+  activate(host: ExtensionApi) {
+    const api = commandsWithPackageTypes(host);
     registerIdentityMigrationCommand(api);
     registerReconcileCommands(api);
     registerOutgoingCommands(api);
