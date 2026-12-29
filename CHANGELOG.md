@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Reading and the first import work with the first pm on the PATH instead of the running one ([pm-beads-running-pm](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-running-pm.toon))
+
 ## 2026.12.29 - 2026-12-29
 
 ### Fixed
