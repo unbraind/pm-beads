@@ -1,14 +1,15 @@
 /** The package works with the pm that runs it, not with the first one on the PATH. */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { test } from "node:test";
 import { runningPm } from "../running-pm.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const CLI = join(ROOT, "node_modules", "@unbrained", "pm-cli", "dist", "cli.js");
+// The launcher follows links, as an isolated dependency store has them.
+const CLI = realpathSync(join(ROOT, "node_modules", "@unbrained", "pm-cli", "dist", "cli.js"));
 
 test("the running pm is found, or the one of the PATH outside of pm", () => {
   assert.deepEqual(runningPm(CLI), { command: process.execPath, prefix: [CLI] });
@@ -27,12 +28,12 @@ test("the installed package reads and writes with the running pm", { skip: proce
   const outside = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("PM_")));
   /** Run the pm of this package while another one comes first on the PATH. */
   const pm = (...args: string[]): string => {
-    const run = spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: "utf8", env: { ...outside, HOME: root, PATH: `${bin}${delimiter}${process.env.PATH}`, PM_AUTHOR: "fixture", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1", GIT_CEILING_DIRECTORIES: tmpdir() } });
+    const run = spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: "utf8", timeout: 120_000, env: { ...outside, HOME: root, PATH: `${bin}${delimiter}${process.env.PATH}`, PM_AUTHOR: "fixture", PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1", GIT_CEILING_DIRECTORIES: tmpdir() } });
     assert.equal(run.status, 0, `${args.join(" ")}: ${run.stderr}${run.stdout}`);
     return run.stdout;
   };
   pm("init", "own", "--defaults", "--agent-guidance", "skip", "--no-merge-fence");
-  const [packed] = JSON.parse(execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", root], { cwd: ROOT, encoding: "utf8" })) as { filename: string }[];
+  const [packed] = JSON.parse(execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", root], { cwd: ROOT, encoding: "utf8", timeout: 120_000 })) as { filename: string }[];
   pm("package", "install", join(root, packed!.filename), "--project");
   writeFileSync(join(root, "issues.jsonl"), `${JSON.stringify({ id: "bd-1", title: "Buy soil", status: "open", priority: 2, issue_type: "task", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" })}\n`);
   pm("beads", "import", "issues.jsonl");
