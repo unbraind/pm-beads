@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- Test or remove the code that merged coverage reported as covered ([pm-beads-hidden-coverage-gaps](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/tasks/pm-beads-hidden-coverage-gaps.toon))
+
 ## 2026.12.30 - 2026-12-30
 
 ### Fixed

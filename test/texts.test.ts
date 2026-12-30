@@ -5,6 +5,7 @@ import { parseBeadsSnapshot } from "../reconcile.ts";
 import { explainBeadsDependencies } from "../repair.ts";
 import { captureBeadsExtensions, restoreBeadsExtensions } from "../sidecar.ts";
 import { lines, roundTrip } from "./support/round-trip.ts";
+import { unreadFields } from "../texts.ts";
 
 const at = "2026-01-02T03:04:05.000Z";
 /** An issue with every text that Beads has. */
@@ -154,4 +155,9 @@ test("fields without a place in pm are named", async (t) => {
   const { load, said } = await roundTrip(t);
   await load([{ ...ISSUE, external_ref: "gh-9", ephemeral: false, spec_id: "" }, { id: "bd-2", title: "B", external_ref: "gh-10" }]);
   assert.deepEqual(said.filter((line) => line.includes("not imported")), ["  not imported: external_ref (2 record(s)); `pm beads sidecar` can keep it"]);
+});
+
+test("only fields with a value count as unread", () => {
+  const rows = [{ id: "a", empty: [], filled: ["x"], none: null, off: false, blank: "" }, { id: "b", filled: "y" }] as never;
+  assert.deepEqual([...unreadFields(rows, ["id"])], [["filled", 2]]);
 });
