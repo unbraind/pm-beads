@@ -870,7 +870,8 @@ export function validateBeadsText(
   for (const cycle of detectDependencyCycles(adjacency)) {
     const entry = cycle[0];
     issues.push({
-      line: idToLine.get(entry) ?? 0,
+      // Every entry of a cycle has blockers, so it comes from a record of this file.
+      line: idToLine.get(entry)!,
       severity: "error",
       code: "dependency_cycle",
       message: `circular dependency: ${cycle.join(" → ")}`,
@@ -1204,7 +1205,7 @@ async function closeImportedItem(
   if (completedAt) closeArgs.push("--completed-at", completedAt);
   const close = await mutateImportedItem(closeArgs, pmRoot, undefined, author);
   if (close.status !== 0) {
-    throw new Error(close.stderr?.trim() || close.error?.message || "pm close failed");
+    throw new Error(failureText(close, "pm close failed"));
   }
 }
 
@@ -1545,14 +1546,14 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       const title = beadTitle(item);
       if (!title || (hasFilter && !beadPassesFilter(item, opts.typeOverride, opts.filter))) continue;
 
-      const beadId = opts.preserveIds ? normalizeBeadKey(item.id) : undefined;
-      const key = beadId;
+      // An update of existing items always keeps the ids; other combinations are refused before.
+      const key = normalizeBeadKey(item.id);
       if (!key) continue;
 
       const existing = existingFor(item);
       if (existing) {
         throw new CommandError(
-          `merge-strategy "fail": bead "${beadId}" is already imported as ${existing.pmId}; aborting before any writes.`,
+          `merge-strategy "fail": bead "${key}" is already imported as ${existing.pmId}; aborting before any writes.`,
           EXIT_CODE.GENERIC_FAILURE,
         );
       }
@@ -1560,7 +1561,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       const firstRecord = inputKeys.get(key);
       if (firstRecord !== undefined) {
         throw new CommandError(
-          `merge-strategy "fail": bead "${beadId}" appears more than once in the input ` +
+          `merge-strategy "fail": bead "${key}" appears more than once in the input ` +
             `(records ${firstRecord + 1} and ${i + 1}); aborting before any writes.`,
           EXIT_CODE.GENERIC_FAILURE,
         );
@@ -1753,7 +1754,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             result = await mutateImportedItem(retryArgs, pmRoot, description, opts.author);
           }
           if (result.status !== 0) {
-            throw new Error(result.stderr?.trim() || result.error?.message || "pm update failed");
+            throw new Error(failureText(result, "pm update failed"));
           }
           pmId = existingPmId;
           // Apply the terminal `closed` transition via `pm close` (the only
@@ -1803,7 +1804,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             result = await mutateImportedItem(spawnArgs, pmRoot, description, opts.author);
           }
           if (result.status !== 0) {
-            throw new Error(result.stderr?.trim() || result.error?.message || "pm create failed");
+            throw new Error(failureText(result, "pm create failed"));
           }
           const created = extractCreatedId(result.stdout);
           if (!created) throw new Error("could not determine created pm id");
@@ -1946,6 +1947,11 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
     ...(hasFilter ? { filtered } : {}),
     ...(opts.batchSize && opts.batchSize > 0 ? { batches: batchCount } : {}),
   };
+}
+
+/** Say why a pm process failed: its own words, else the reason why it could not run, else the name of the step. */
+export function failureText(result: { stderr?: string; error?: Error }, step: string): string {
+  return result.stderr?.trim() || result.error?.message || step;
 }
 
 /** Pull the created item id out of `pm --json create` output (shape varies a bit

@@ -16,6 +16,7 @@ import extension, {
   encodeBeadId,
   extractBlockerIds,
   extractCreatedId,
+  failureText,
   normalizeBeadKey,
   normalizeIsoTimestamp,
   parseRowFilter,
@@ -318,6 +319,9 @@ test("resolvePreserveIds defaults on and honors negation", () => {
   assert.strictEqual(resolvePreserveIds({ preserveIds: false }), false);
   assert.strictEqual(resolvePreserveIds({ "preserve-ids": false }), false);
   assert.strictEqual(resolvePreserveIds({ "no-preserve-ids": true }), false);
+  for (const [value, preserve] of [["false", false], ["0", false], ["1", true], [true, true]] as const) {
+    assert.strictEqual(resolvePreserveIds({ preserveIds: value }), preserve, String(value));
+  }
 });
 
 test("resolveWorkspaceCheck defaults on and honors every --no-workspace shape", () => {
@@ -331,10 +335,18 @@ test("resolveWorkspaceCheck defaults on and honors every --no-workspace shape", 
   assert.strictEqual(resolveWorkspaceCheck({ workspace: true }), true);
 });
 
+test("a failed pm process is described by its own words first", () => {
+  const error = new Error("spawn pm ENOENT");
+  assert.strictEqual(failureText({ stderr: " refused \n", error }, "pm close failed"), "refused");
+  assert.strictEqual(failureText({ stderr: " \n", error }, "pm close failed"), "spawn pm ENOENT");
+  assert.strictEqual(failureText({}, "pm close failed"), "pm close failed");
+});
+
 test("extractCreatedId reads both top-level and nested id shapes", () => {
   assert.strictEqual(extractCreatedId('{"id":"pm-abcd"}'), "pm-abcd");
   assert.strictEqual(extractCreatedId('{"item":{"id":"pm-wxyz"}}'), "pm-wxyz");
-  assert.strictEqual(extractCreatedId("not json"), undefined);
+  assert.strictEqual(extractCreatedId('{"result":{"id":"pm-qrst"}}'), "pm-qrst");
+  for (const nothing of ["not json", "null", "{}", '{"item":{}}']) assert.strictEqual(extractCreatedId(nothing), undefined, nothing);
 });
 
 test("extension registers the validate command", async () => {

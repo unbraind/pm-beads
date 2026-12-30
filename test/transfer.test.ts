@@ -288,3 +288,13 @@ test('SDK hash pins retain legacy document-hash ledgers and reject invalid hash 
   await writeFile(file, JSON.stringify(ledger));
   await assert.rejects(applyBeadsTransfer(pmRoot, p, 'test'), refusal('invalid_journal'));
 });
+
+test('a create that fails for another reason ends the transfer with that error', async t => {
+  const { pmRoot } = await fixture(t);
+  const only = planBeadsTransfer('{"id":"a","title":"A"}', ['a'], 'blocked-folder');
+  await assert.rejects(applyBeadsTransfer(pmRoot, only, 'test', { async onRowTransition({ phase }) {
+    if (phase !== 'before_create') return;
+    await rm(join(pmRoot, 'tasks'), { recursive: true, force: true });
+    await writeFile(join(pmRoot, 'tasks'), 'not a folder');
+  } }), (error: unknown) => /tasks|ENOTDIR|EEXIST|directory/i.test(String((error as Error).message)));
+});

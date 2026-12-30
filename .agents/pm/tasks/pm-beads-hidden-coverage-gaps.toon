@@ -1,0 +1,26 @@
+id: pm-beads-hidden-coverage-gaps
+title: Test or remove the code that merged coverage reported as covered
+description: Node hides branches when it merges the coverage of child processes. The raw files show 19 spots in pm-beads that no test process ran.
+type: Task
+status: closed
+priority: 2
+tags: []
+created_at: "2026-12-30T15:28:55.660Z"
+updated_at: "2026-12-30T15:29:04.361Z"
+closed_at: "2026-12-30T15:29:03.554Z"
+completed_at: "2026-12-30T15:29:03.554Z"
+author: claude-orchestrator
+acceptance_criteria: The raw coverage files of the gate name no code that no process ran
+resolution: "Tests for the spots; one shared function says why a pm process failed, and two branches that could never apply are removed"
+expected_result: No code that no process ran
+actual_result: "A full gate run with 622 tests left one of 19 spots, which has a test now and is covered in a second measurement of that file"
+files[7]{path,scope}:
+  index.ts,project
+  test/helper-truth-tables.test.ts,project
+  test/import-paths.test.ts,project
+  test/reconcile.test.ts,project
+  test/smoke.test.ts,project
+  test/texts.test.ts,project
+  test/transfer.test.ts,project
+close_reason: Measured on the raw coverage files
+body: ""

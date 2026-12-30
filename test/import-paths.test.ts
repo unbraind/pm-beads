@@ -574,3 +574,35 @@ test("identity field registration failures stop before creating or updating sour
     }
   } finally { await ext.deactivate(); }
 });
+
+test("merge-strategy fail looks only at the rows that the import would write", async () => {
+  const ext = await harness();
+  const s = stubScenario({ listEnvelope: envelope([EXISTING_MARKER_ITEM]) });
+  try {
+    // The filter leaves out the row that collides, and a row without an id cannot collide.
+    const file = writeImportRows(s, [{ id: "bd-1", title: "Filtered", issue_type: "bug" }, { title: "No id", issue_type: "epic" }, { id: "bd-3", title: "Wanted", issue_type: "epic" }]);
+    const result = await importFromStub(ext, s, file, { upsert: true, "merge-strategy": "fail", "filter-type": "epic", "dry-run": true });
+    assert.deepEqual(result, { dryRun: true, wouldImport: 2, wouldUpdate: 0, wouldSkip: 0, filtered: 1 });
+  } finally {
+    await ext.deactivate();
+    s.restorePath();
+  }
+});
+
+test("the refusal of unreadable ids names five records and counts the rest", async () => {
+  const ext = await harness();
+  const s = stubScenario({ listEnvelope: envelope([]) });
+  try {
+    const file = writeImportRows(s, Array.from({ length: 7 }, (_row, index) => ({ id: `${index}${"x".repeat(5000)}`, title: `Row ${index}` })));
+    await assert.rejects(() => importFromStub(ext, s, file), (error: unknown) => {
+      assert.ok(error instanceof CommandError);
+      assert.match(error.message, /refusing to import: 7 record\(s\)/);
+      assert.equal(error.message.match(/^ {2}record /gm)?.length, 5);
+      assert.match(error.message, /\.\.\. and 2 more/);
+      return true;
+    });
+  } finally {
+    await ext.deactivate();
+    s.restorePath();
+  }
+});

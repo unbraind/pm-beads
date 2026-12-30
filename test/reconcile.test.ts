@@ -804,3 +804,16 @@ test("reconciliation retains SDK allocated identities and refuses corrupt ledger
   assert.equal(items.find(item => item.bead_id === "first")!.id, reserved.first);
   assert.equal(items.find(item => item.bead_id === "second")!.id, reserved.second);
 });
+
+test("a parent that is no record of the source is taken as a pm item", async t => {
+  // The check before the write ignores spaces around an id, so the write must accept them as well.
+  for (const spaced of [false, true]) {
+    const { pmRoot, client } = await fixture(t);
+    const id = await seed(client);
+    const local = (await client.create({ title: "Local parent" })).item.id;
+    await acknowledgeBeadsSnapshot(pmRoot, "team", [row()], "reconcile-test");
+    const incoming = row(); incoming.fields.parent = spaced ? ` ${local} ` : local;
+    await applyBeadsReconciliation(pmRoot, await planBeadsReconciliation(pmRoot, "team", [incoming]), "reconcile-test");
+    assert.equal((await client.get(id)).item.parent, local);
+  }
+});

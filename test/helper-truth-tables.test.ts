@@ -348,3 +348,10 @@ test("an import refuses a blocks edge that the blocked row does not list", async
   // The structural check stays usable for snapshots, which keep the field as it is.
   assert.equal(validateBeadsText(jsonl([{ id: "bd-a", title: "A", blocks: "bd-b" }, b])).valid, true);
 });
+
+test("an exported bead takes the deadline from either name", () => {
+  const item = { id: "pm-1", title: "T", type: "Task", status: "open", priority: 2 };
+  assert.equal(pmItemToBead({ ...item, deadline: "2030-01-01" } as never, new Map(), true).deadline, "2030-01-01");
+  assert.equal(pmItemToBead({ ...item, due_date: "2030-02-02" } as never, new Map(), true).deadline, "2030-02-02");
+  assert.equal("deadline" in pmItemToBead(item as never, new Map(), true), false);
+});
