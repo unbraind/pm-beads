@@ -10,7 +10,7 @@ import { PmClient, getHistoryPath, readHistorySnapshot, locateItem, runWithActiv
 import { listAllItemMetadata } from '@unbrained/pm-cli/sdk/runtime';
 import { migrateBeadIdentities, type BeadsMigrationBoundary } from '../identity.ts';
 import { acknowledgeBeadsSnapshot, parseBeadsSnapshot, readLiveBeadsSnapshot, planBeadsReconciliation, applyBeadsReconciliation } from '../reconcile.ts';
-import { planBeadsTransfer, snapshotBeadsTransferSettings } from '../transfer.ts';
+import { applyBeadsTransfer, planBeadsTransfer, snapshotBeadsTransferSettings } from '../transfer.ts';
 import { harness, runCommand } from './helpers.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -169,6 +169,10 @@ test('transfer apply explicitly migrates legacy identity with the invocation aut
   await runCommand(ext, { command: 'beads-transfer', pmRoot: dir, options: { 'apply-plan': file, 'migrate-identities': true }, global: { author: 'alias-author' } });
   assert.equal((await client.get(second.id)).item.bead_id, 'second');
   assert.equal((await readHistorySnapshot(getHistoryPath(dir, second.id), second.id)).entries.at(-1)!.author, 'alias-author');
+  const third = (await client.create({ title: 'SDK legacy', description: '[bead_id: third]' })).item;
+  await applyBeadsTransfer(dir, plan, 'sdk-author', { migrateIdentities: true });
+  const thirdHistory = (await readHistorySnapshot(getHistoryPath(dir, third.id), third.id)).entries;
+  assert.equal(thirdHistory.at(-1)!.author, 'sdk-author');
 });
 
 test('migration skips vanished items and propagates unrelated SDK mutation failures', async t => {

@@ -14,6 +14,7 @@ const root = resolve(import.meta.dirname, '..');
 test('compiled CLI plans TOON/JSON, drains and replays chunks, and emits nonzero typed refusal receipts without git', async t => {
   const { dir, pmRoot, client } = await scratchTracker(t, 'beads-transfer-cli-', { author: 'cli-test', subdir: 'tracker' });
   await installFixtureExtension(pmRoot, root, join(root, 'node_modules'));
+  const { item: legacy } = await client.create({ title: 'Legacy item', description: '[bead_id: old]' });
   const file = join(dir, 'incoming.jsonl'), output = join(dir, 'plan.json');
   await writeFile(file, '{"id":"a","title":"A","description":"Synthetic payload omitted from receipts","dependencies":["b"]}\n{"id":"b","title":"Late B"}');
   const cli = join(root, 'node_modules', '@unbrained', 'pm-cli', 'dist', 'cli.js');
@@ -28,15 +29,18 @@ test('compiled CLI plans TOON/JSON, drains and replays chunks, and emits nonzero
   const first = invoke('beads-transfer', '--apply-plan', output);
   assert.equal(first.status, 0, first.stdout + first.stderr); assert.match(first.stdout, /complete: false/);
   delete env.PM_AUTHOR;
-  const second = invoke('--json', 'beads', 'transfer', '--apply-plan', output);
+  const second = invoke('--json', 'beads', 'transfer', '--apply-plan', output, '--migrate-identities');
   assert.equal(second.status, 0, second.stdout + second.stderr); assert.equal(JSON.parse(second.stdout).complete, true);
   assert.equal(JSON.parse(second.stdout).transferred, 2);
   const { items } = await client.listAllComplete();
-  assert.equal(items.length, 2);
-  for (const item of items) {
+  assert.equal(items.length, 3);
+  for (const item of items.filter(item => item.id !== legacy.id)) {
     const history = await readHistorySnapshot(getHistoryPath(pmRoot, item.id), item.id);
     assert.equal(history.entries[0]?.author, item.title === 'Late B' ? 'session-agent' : 'cli-test');
   }
+  assert.equal((await client.get(legacy.id)).item.bead_id, 'old');
+  const migration = await readHistorySnapshot(getHistoryPath(pmRoot, legacy.id), legacy.id);
+  assert.equal(migration.entries.at(-1)?.author, 'pm-beads');
   const refused = invoke('--json', 'beads', 'transfer', file, '--source', 'team', '--select', 'a', '--max-rows', '1');
   assert.equal(refused.status, 2, refused.stdout + refused.stderr);
   const receipt = JSON.parse(refused.stdout);

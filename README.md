@@ -422,7 +422,9 @@ External omissions are deletion proposals and
 never delete items, including on application. Unresolved omissions stay in the
 base so future previews continue to show them.
 
-For a real exchange, use the initial and incoming exports from the same Beads project as `baseline.jsonl` and `incoming.jsonl`. Review the plan before applying it.
+Start this bootstrap in a fresh pm project with pm-beads installed. Use the
+initial and incoming exports from the same Beads project. Review the plan before
+applying it.
 
 ```text
 pm beads import baseline.jsonl
@@ -533,7 +535,10 @@ Use `forecastBeadsDialect`, `parseBeadsProducerContract`, and `assertBeadsDialec
 
 ## Unknown-field sidecars
 
-Preserve selected Beads extension fields through ordinary import and export. Use your Beads export and replace `vendor` with the extension field to preserve.
+Preserve selected Beads extension fields through ordinary import and export.
+Start in an empty pm project with pm-beads installed so the export contains the
+same IDs as the sidecar. Use your Beads export and replace `vendor` with the field
+to preserve.
 
 ```text
 pm beads sidecar incoming.jsonl --capture extensions.json --fields vendor --json

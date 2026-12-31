@@ -17,7 +17,7 @@ import { parseBeadsSnapshot, type SnapshotRecord } from "./reconcile.ts";
 import { distinctOutput } from "./sidecar.ts";
 import { ensureBeadIdentityField, migrateBeadIdentities, reportLegacyBeadIdentities } from "./identity.ts";
 import { trackerClient, trackerTypes } from "./workspace.ts";
-import { invocationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
+import { beadsMutationAuthor, invocationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
 
 /** Hard ceilings keep saved plans and individual coordinator attempts bounded. */
 export const BEADS_TRANSFER_LIMITS = { maxRows: 1000, maxEdges: 4000, maxBytes: 4_194_304, chunkSize: 25 } as const;
@@ -70,6 +70,8 @@ export interface BeadsTransferApplyOptions {
   maxChunks?: number;
   /** Explicitly include guarded legacy migration in this applying invocation. */
   migrateIdentities?: boolean;
+  /** Override the author for legacy identity history. Defaults to the transfer author. */
+  migrationAuthor?: string;
   lockWaitMs?: number;
   onTransition?: CommitWorkspaceTransactionOptions["onTransition"];
   /** Observe identity-ledger bootstrap independently of row chunk transitions. */
@@ -351,7 +353,9 @@ export async function applyBeadsTransfer(pmRoot: string, input: BeadsTransferPla
   await checkSettings(pmRoot, plan, started);
   if (!started) await assertBeadsTransferTypes(pmRoot, plan.records);
   const client = trackerClient(pmRoot, author);
-  if (options.migrateIdentities) await migrateBeadIdentities(pmRoot, author, { apply: true });
+  if (options.migrateIdentities) {
+    await migrateBeadIdentities(pmRoot, options.migrationAuthor ?? author, { apply: true });
+  }
   await ensureBeadIdentityField(client);
   // A distinct committed bootstrap prevents a missing identity ledger from being
   // silently regenerated on replay. The bootstrap and chunks use the same lease.
@@ -425,9 +429,11 @@ async function runTransfer(ctx: CommandHandlerContext) {
       let plan: BeadsTransferPlan;
       try { plan = JSON.parse(await inputFile(applyFile)) as BeadsTransferPlan; }
       catch { return refuse("invalid_plan", "Read an accessible JSON plan saved by --plan-out."); }
+      const migrateIdentities = ctx.options.migrateIdentities === true || ctx.options["migrate-identities"] === true;
       return await applyBeadsTransfer(ctx.pm_root, plan, await invocationAuthor(ctx.pm_root, ctx.global.author), {
         maxChunks: Number(optionString(ctx.options, "chunks") ?? 1),
-        migrateIdentities: ctx.options.migrateIdentities === true || ctx.options["migrate-identities"] === true,
+        migrateIdentities,
+        migrationAuthor: migrateIdentities ? beadsMutationAuthor(ctx.global.author) : undefined,
       });
     }
     const file = resolveImportInputFile(ctx.args, ["--source", "--select", "--plan-out", "--apply-plan", "--chunks", "--max-rows", "--max-edges", "--max-bytes", "--chunk-size"]);
