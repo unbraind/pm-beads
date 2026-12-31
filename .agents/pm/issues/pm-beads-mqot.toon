@@ -2,12 +2,17 @@ id: pm-beads-mqot
 title: Make the npm README executable from top to bottom
 description: "Walk the published guide in an isolated project, correct package failures and missing input steps, and verify the edited guide against the packed artifact."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-12-31T13:30:34.546Z"
-updated_at: "2026-12-31T13:53:08.286Z"
+updated_at: "2026-12-31T14:31:53.382Z"
+closed_at: "2026-12-31T14:31:53.361Z"
+completed_at: "2026-12-31T14:31:53.361Z"
 author: codex-agent
+resolution: "One simple setup, six short blocks with real pm commands, variants that need a real Beads project as text."
+expected_result: A new user can copy the commands one after the other.
+actual_result: "Walk with the packed build and without an author in the shell: 0 failures, last block 6."
 comments[5]{created_at,author,text}:
   "2026-12-31T13:30:56.474Z",codex-agent,Started the published README walk. The guide will use one project and one running example. Import history keeps its existing author contract.
   "2026-12-31T13:34:40.989Z",codex-agent,"Published walk reproduced 33 failures, all with missing inputs. Edited guide passed all six shell blocks with the published package. Added real non-Git CLI assertions for reconciliation and transfer author history. Before the code fix, both assertions recorded pm-beads instead of the configured cli-test author."
@@ -27,4 +32,5 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   node --test --test-concurrency=2 test/reconcile-cli.test.ts test/transfer-cli.test.ts,project,180,codex-agent,"2026-12-31T13:35:09.136Z",local_mutation,docs/readme-walk
 docs[1]{path,scope}:
   README.md,project
+close_reason: Every shell block of the README runs in a fresh demo project; the walk went from 33 failures to none.
 body: ""
