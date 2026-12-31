@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Make the npm README executable from top to bottom ([pm-beads-mqot](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-mqot.toon))
+- Applying a reviewed plan records pm-beads although the project has a default author ([pm-beads-reviewed-plan-author](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-reviewed-plan-author.toon))
+
 ## 2026.12.31 - 2026-12-31
 
 ### Removed

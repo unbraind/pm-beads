@@ -1,21 +1,30 @@
 # pm-beads
 
-Beads JSONL importer **and exporter** for [pm-cli](https://github.com/unbraind/pm-cli).
-
-Import work items from the Beads JSONL format into pm items, and export pm items back to Beads JSONL. The original Beads `id` and dependency/blocker edges survive a full import → export round-trip.
+pm-beads lets teams using [pm-cli](https://github.com/unbraind/pm-cli) import and export Beads work items as JSONL. It preserves Beads IDs and blocker links across a round trip.
 
 ---
 
 ## Installation
 
+Open a new terminal in a folder outside any pm project and any Git repository, and use it for every block in this guide.
+
 ```bash
-pm package install npm:pm-beads --global
+unset PM_PATH PM_AUTHOR
+mkdir pm-beads-demo && cd pm-beads-demo &&
+  pm init demo --author agent-a --defaults --agent-guidance skip &&
+  pm package install npm:pm-beads --project
 ```
 
-> The `npm:` prefix is required. A bare `pm package install pm-beads` resolves only a local
-> directory or a bundled alias, never the registry, and a
-> `github.com/unbraind/pm-beads` source cannot work either — pm copies a GitHub
-> source as-is without building it, and this repository does not commit `dist/`.
+To repeat the guide, delete `pm-beads-demo`, open a new terminal and start again with the setup. Use the `npm:` prefix to install the built package from the registry.
+
+This block prepares the demo by creating an item and exporting a Beads file.
+
+```bash
+pm create --title "Draft release notes"
+pm beads export --output items.jsonl
+```
+
+Copy the value of `id` from the `pm create` output to use with commands such as `pm get <id>`.
 
 ## Capabilities
 
@@ -60,19 +69,12 @@ The gate is scoped strictly to the import path: `pm beads export` and
 
 ### `pm beads import <file>`
 
+Preview the demo file, then use `--upsert` to import it back into the same tracker.
+To import a Beads project, use its JSONL export in place of `items.jsonl`.
+
 ```bash
-pm beads import items.jsonl
-pm beads import data.jsonl --dry-run
-pm beads import data.jsonl --validate-only         # validate then exit, no import
-pm beads import data.jsonl --upsert                 # idempotent re-import (update, not duplicate)
-pm beads import data.jsonl --upsert --merge-strategy skip   # leave duplicates untouched
-pm beads import data.jsonl --type Task --priority 2
-pm beads import data.jsonl --filter "type:Bug;status:open"  # combined row filter
-pm beads import data.jsonl --filter-status open,in_progress
-pm beads import data.jsonl --filter-type Bug
-pm beads import big.jsonl --batch-size 100         # chunk the create/update pass
-pm beads import data.jsonl --no-preserve-ids
-pm beads import data.jsonl --no-preserve-timestamps
+pm beads import items.jsonl --upsert --dry-run
+pm beads import items.jsonl --upsert
 ```
 
 **Flags**
@@ -232,12 +234,10 @@ could pass the previous local validator. The package still refuses any budget
 truncation or omission disclosure, including informational receipts. That small
 compatibility rule remains because the SDK has no option requiring disclosure
 keys to be absent; the SDK otherwise owns all completeness predicates.
-See [the differential evidence](examples/sdk-adoption-validation.md).
+See [the differential evidence](https://github.com/unbraind/pm-beads/blob/main/examples/sdk-adoption-validation.md).
 
 ```bash
-pm beads validate items.jsonl
-pm beads validate items.jsonl --json          # structured report on stdout
-pm beads validate items.jsonl --no-workspace  # file-only dangling check
+pm beads validate items.jsonl --json
 ```
 
 | Issue | Severity | Exit impact |
@@ -256,13 +256,7 @@ pm beads validate items.jsonl --no-workspace  # file-only dangling check
 ### `pm beads export`
 
 ```bash
-pm beads export                              # Beads JSONL to stdout
-pm beads export --output items.jsonl         # write to a file
-pm beads export --dry-run                    # preview the count, write nothing
-pm beads export --filter "type:Bug;status:open" # combined row filter
-pm beads export --filter-status open         # only export open items
-pm beads export --filter-type Issue          # only export items of a given type
-pm beads export --no-preserve-ids            # emit pm ids instead of the original Beads ids
+pm beads export --output roundtrip.jsonl
 ```
 
 The default stdout stream contains only Beads JSONL records, so it can be
@@ -295,14 +289,8 @@ stable bead `id`; each matched pair is classified, and the unmatched ids on each
 side are reported as added/removed.
 
 ```bash
-pm beads diff before.jsonl after.jsonl          # compare two files
-pm beads export --output now.jsonl              # snapshot, then…
-pm beads diff before.jsonl --against-workspace  # …compare a file to the live workspace
-pm beads diff a.jsonl b.jsonl --json            # structured diff object
-pm beads diff a.jsonl b.jsonl --strict          # exit nonzero on any drift (CI gate)
-pm beads diff a.jsonl b.jsonl --filter "type:Bug;status:open"
-pm beads diff a.jsonl b.jsonl --filter-status open,in_progress
-pm beads diff a.jsonl b.jsonl --filter-type Bug
+pm beads diff items.jsonl roundtrip.jsonl --strict
+pm beads diff items.jsonl --against-workspace
 ```
 
 With `--against-workspace`, the **current pm workspace** is serialized to Beads
@@ -337,10 +325,8 @@ the canonical mapped value (so `done` vs `closed` is **not** drift), priority
 | `--filter-status <list>` | string | Only compare beads whose **mapped** status is in this comma-separated list |
 | `--filter-type <list>` | string | Only compare beads whose type is in this comma-separated list |
 
-The command is strictly **read-only** — it never mutates the workspace or any
-file. Without `--strict` it always exits 0 (drift is reported, not fatal), which
-makes it safe to run as an informational pre/post-import check; add `--strict`
-in CI to fail the build on any fidelity loss.
+The command is read-only. Without `--strict`, differences alone leave the exit
+status at zero. Add `--strict` in CI to fail the build on differences.
 
 ```text
 $ pm beads diff before.jsonl --against-workspace
@@ -436,7 +422,11 @@ External omissions are deletion proposals and
 never delete items, including on application. Unresolved omissions stay in the
 base so future previews continue to show them.
 
-```sh
+Start this bootstrap in a fresh pm project with pm-beads installed. Use the
+initial and incoming exports from the same Beads project. Review the plan before
+applying it.
+
+```text
 pm beads import baseline.jsonl
 pm beads export --output acknowledged.jsonl
 pm beads reconcile acknowledged.jsonl --source team --acknowledge
@@ -526,14 +516,14 @@ by `--plan-out` contains external field values and a copy of every live tracker
 record in `plan.live`, including local descriptions of items with no proposed
 changes. Store it with the same access controls and retention policy as both the
 snapshots and the tracker. See the
-[worked example](examples/snapshot-reconciliation.md) for conflict, omission and
+[worked example](https://github.com/unbraind/pm-beads/blob/main/examples/snapshot-reconciliation.md) for conflict, omission and
 recovery behavior.
 
 ## Dialect conversion forecasts
 
-Compare an explicitly named producer contract with native Beads mappings before choosing an exchange format:
+Compare an explicitly named producer contract with native Beads mappings before choosing an exchange format. Use your producer contract and Beads export.
 
-```sh
+```text
 pm beads forecast producer.json --json
 pm beads forecast producer.json
 pm beads import incoming.jsonl --dialect producer.json --dry-run
@@ -541,13 +531,16 @@ pm beads import incoming.jsonl --dialect producer.json --dry-run
 
 Field receipts distinguish `exact` canonical-state mappings, `sidecar-dependent` unknown top-level extensions, and `unsupported` transformations. Both SDK and CLI share strict producer-contract validation and deterministic field ordering. Exactness concerns canonical mapped values on present fields; it does not certify raw JSON bytes, arbitrary receiver schemas or concurrency isolation. Status/type, source timestamps, closure audit, competing aliases and native nesting are conservatively unsupported. The optional import guard refuses incompatible contracts, nested native payloads, unresolved parents and parent cycles before writes. Sidecar custody must match current selected-field presence and values. Explicit empty label arrays clear existing tags on upsert; omitted labels preserve them.
 
-Use `forecastBeadsDialect`, `parseBeadsProducerContract`, and `assertBeadsDialectImportable` from the typed SDK. The [contract example and remedies](examples/dialect-conversion-forecasts.md) document all native domains, sidecar custody, limits, typed refusals and no-git behavior. Forecasts are read-only and require no tracker.
+Use `forecastBeadsDialect`, `parseBeadsProducerContract`, and `assertBeadsDialectImportable` from the typed SDK. The [contract example and remedies](https://github.com/unbraind/pm-beads/blob/main/examples/dialect-conversion-forecasts.md) document all native domains, sidecar custody, limits, typed refusals and no-git behavior. Forecasts are read-only and require no tracker.
 
 ## Unknown-field sidecars
 
-Preserve explicitly opted-in opaque Beads extensions through ordinary import/export:
+Preserve selected Beads extension fields through ordinary import and export.
+Start in an empty pm project with pm-beads installed so the export contains the
+same IDs as the sidecar. Use your Beads export and replace `vendor` with the field
+to preserve.
 
-```sh
+```text
 pm beads sidecar incoming.jsonl --capture extensions.json --fields vendor --json
 pm beads import incoming.jsonl
 pm beads export --output exported.jsonl
@@ -569,7 +562,7 @@ Unknown properties inside native mapped fields are outside this contract.
 The typed SDK exports `captureBeadsExtensions`, `parseBeadsExtensionSidecar`,
 `restoreBeadsExtensions`, `BeadsExtensionSidecar`, `BeadsExtensionLossReport`,
 `BeadsSidecarRefusal` and the fixed limits. See the [complete example and refusal
-remedies](examples/unknown-field-sidecars.md) for bounds, privacy policy and SDK usage.
+remedies](https://github.com/unbraind/pm-beads/blob/main/examples/unknown-field-sidecars.md) for bounds, privacy policy and SDK usage.
 
 ## Dependency-closed resumable transfer
 
@@ -582,7 +575,9 @@ fields (`dimension`, `required`, `limit`, `included: 0`) and a remedy.
 So is one with a type that the receiving tracker does not have (`unknown_type`): register the type
 with `pm schema add-type` and create the plan again, because a plan is bound to the settings.
 
-```sh
+In the receiving tracker, use your source snapshot and select a Beads ID from it.
+
+```text
 pm beads transfer snapshot.jsonl --source team --select bd-root --chunk-size 25 --plan-out exchange.json
 pm beads transfer --apply-plan exchange.json --chunks 2 --json
 # Repeat the same command until complete is true.
@@ -628,7 +623,7 @@ budget. A completed transfer can include skipped rows: inspect `skipped` and
 
 Plans bind a non-secret snapshot of creation settings, template hashes and saved
 focus. The SDK planner takes this snapshot as its fourth argument, followed by
-optional bounds; see the [SDK example](examples/dependency-closed-transfer.md).
+optional bounds. See the [SDK example](https://github.com/unbraind/pm-beads/blob/main/examples/dependency-closed-transfer.md).
 A changed configuration returns `plan_settings_changed` until every creation has
 been pinned; restore the original configuration before resuming incomplete work.
 The identity ledger at `transactions/beads-transfer/<digest>.json` records each
@@ -656,7 +651,7 @@ process death, retry after the SDK's abandoned lease expires (normally 30 second
 `busy` tells callers to retry the original plan. Keep chunks small enough to
 finish within the host coordinator's lease lifetime.
 
-See [the SDK and CLI example](examples/dependency-closed-transfer.md).
+See [the SDK and CLI example](https://github.com/unbraind/pm-beads/blob/main/examples/dependency-closed-transfer.md).
 
 ## Acknowledged outgoing deltas
 
@@ -684,7 +679,7 @@ identity ordering uses Unicode code points; canonically equivalent but distinct
 strings remain distinct. Metadata/layout receipts preserve exact historical revisions.
 Typed refusals carry a code, remedy and exit status 2. Status names remain opaque
 transport data; lifecycle decisions belong to the SDK registry. See the
-[worked SDK/CLI example, protocol limits and recovery remedies](examples/acknowledged-outgoing-deltas.md).
+[worked SDK/CLI example, protocol limits and recovery remedies](https://github.com/unbraind/pm-beads/blob/main/examples/acknowledged-outgoing-deltas.md).
 
 ## Dependency error repair packets
 
@@ -703,7 +698,7 @@ overflowing foreign exponents and long decimals. Surviving dependency objects
 also retain their original value text.
 Defaults support 10,000 rows, 40,000 edges and 32 KiB of pretty JSON output; excess
 input/output refuses with a remedy, while proposal work exhaustion retains
-witnesses with no candidate. See the [worked example and all bounds](examples/dependency-error-repair-packets.md).
+witnesses with no candidate. See the [worked example and all bounds](https://github.com/unbraind/pm-beads/blob/main/examples/dependency-error-repair-packets.md).
 
 ## Without git
 
@@ -755,4 +750,4 @@ New transfer and reconciliation plans use schema 2 and strict code-point identit
 | Acknowledgement / outgoing receipt | Existing schema 1 preserves exact record/property order and hashes. Consumers verify the stored representation without sorting or normalization. |
 | SDK checkpoint | The public coordinator reads its own `schemaVersion`; original transaction ids include the unchanged plan digest. |
 
-A saved schema-1 exchange resumes its original journal. No implicit migration occurs. Unknown versions refuse; retain the original files and use a package supporting their version. [Released npm compatibility fixtures](test/fixtures/compat/README.md) exercise CLI and SDK exchanges with BMP, astral, private-use and combining identities, including interrupted checkpoints.
+A saved schema-1 exchange resumes its original journal. No implicit migration occurs. Unknown versions refuse; retain the original files and use a package supporting their version. [Released npm compatibility fixtures](https://github.com/unbraind/pm-beads/blob/main/test/fixtures/compat/README.md) exercise CLI and SDK exchanges with BMP, astral, private-use and combining identities, including interrupted checkpoints.

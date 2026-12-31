@@ -10,7 +10,7 @@ import {
 } from "@unbrained/pm-cli/sdk";
 import type { ExtensionApi, CommandHandlerContext } from "@unbrained/pm-cli/sdk/authoring";
 import { allocateBeadsItemId, readBeadsItemHistory } from "./item-access.ts";
-import { beadsMutationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
+import { beadsMutationAuthor, invocationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
 import { ensureBeadIdentityField, reportLegacyBeadIdentities, legacyBeadIdentity } from "./identity.ts";
 import { trackerClient } from "./workspace.ts";
 import { assertBeadsParentGraph } from "./parents.ts";
@@ -503,14 +503,13 @@ export function summarizeBeadsReconciliation(plan: BeadsReconcilePlan, limit = 2
 async function runReconcile(ctx: CommandHandlerContext) {
   const source = optionString(ctx.options, "source");
   if (!source) refuse("invalid_snapshot", "Pass --source with a stable external tracker name.");
-  const author = beadsMutationAuthor(ctx.global.author);
   const applyFile = optionString(ctx.options, "apply-plan", "applyPlan");
   if (applyFile) {
     let plan: BeadsReconcilePlan;
     try { plan = JSON.parse(await readFile(applyFile, "utf8")) as BeadsReconcilePlan; }
     catch { return refuse("invalid_plan", "Read a valid plan saved by --plan-out and retry."); }
     if (!plan || plan.source !== source) refuse("invalid_plan", "Select the same source that owns the saved reconciliation plan.");
-    return applyBeadsReconciliation(ctx.pm_root, plan, author);
+    return applyBeadsReconciliation(ctx.pm_root, plan, await invocationAuthor(ctx.pm_root, ctx.global.author));
   }
   const file = resolveImportInputFile(ctx.args, ["--source", "--plan-out", "--apply-plan"]);
   if (!file) refuse("invalid_snapshot", "Pass a full Beads JSONL snapshot or --apply-plan with a reviewed plan.");
@@ -519,7 +518,7 @@ async function runReconcile(ctx: CommandHandlerContext) {
   catch { return refuse("invalid_snapshot", "Read an accessible full Beads JSONL snapshot and retry."); }
   const records = parseBeadsSnapshot(raw);
   if (readBoolOption(ctx.options, "acknowledge")) {
-    const base = await acknowledgeBeadsSnapshot(ctx.pm_root, source, records, author);
+    const base = await acknowledgeBeadsSnapshot(ctx.pm_root, source, records, await invocationAuthor(ctx.pm_root, ctx.global.author));
     return { acknowledged: records.length, source, baseRevision: base.revision };
   }
   const plan = await planBeadsReconciliation(ctx.pm_root, source, records);

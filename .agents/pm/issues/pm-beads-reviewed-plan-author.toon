@@ -1,0 +1,25 @@
+id: pm-beads-reviewed-plan-author
+title: Applying a reviewed plan records pm-beads although the project has a default author
+description: "beads reconcile (acknowledge, apply) and beads transfer apply recorded pm-beads when neither --author nor PM_AUTHOR was set, although the project has a default author. A person reviews and applies these plans, so the change belongs to the author of the project, as in pm. Imports and the migration of old identities keep pm-beads on purpose, as the README says."
+type: Issue
+status: closed
+priority: 2
+tags[1]: author
+created_at: "2026-12-31T14:31:42.361Z"
+updated_at: "2026-12-31T14:31:51.593Z"
+closed_at: "2026-12-31T14:31:51.569Z"
+completed_at: "2026-12-31T14:31:51.569Z"
+author: claude-orchestrator
+acceptance_criteria: "Reconcile and transfer record the option, PM_AUTHOR, then the default author of the project, then pm-beads. Imports and identity migration are unchanged."
+resolution: invocationAuthor in mutation.ts; transfer passes the author of the identity migration separately.
+expected_result: The history names the author of the project for applied plans and pm-beads for imports.
+actual_result: The tests with the real CLI read both authors from the history; 623 tests pass.
+files[6]{path,scope}:
+  mutation.ts,project
+  reconcile.ts,project
+  test/ambient-defaults.test.ts,project
+  test/reconcile-cli.test.ts,project
+  test/transfer-cli.test.ts,project
+  transfer.ts,project
+close_reason: Reconcile and transfer use the default author of the project before pm-beads.
+body: ""
