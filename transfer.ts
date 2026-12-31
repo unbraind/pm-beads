@@ -17,7 +17,7 @@ import { parseBeadsSnapshot, type SnapshotRecord } from "./reconcile.ts";
 import { distinctOutput } from "./sidecar.ts";
 import { ensureBeadIdentityField, migrateBeadIdentities, reportLegacyBeadIdentities } from "./identity.ts";
 import { trackerClient, trackerTypes } from "./workspace.ts";
-import { beadsMutationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
+import { invocationAuthor, sourceCreateOptions, sourceDependency, preserveBeadsProgress } from "./mutation.ts";
 
 /** Hard ceilings keep saved plans and individual coordinator attempts bounded. */
 export const BEADS_TRANSFER_LIMITS = { maxRows: 1000, maxEdges: 4000, maxBytes: 4_194_304, chunkSize: 25 } as const;
@@ -425,7 +425,7 @@ async function runTransfer(ctx: CommandHandlerContext) {
       let plan: BeadsTransferPlan;
       try { plan = JSON.parse(await inputFile(applyFile)) as BeadsTransferPlan; }
       catch { return refuse("invalid_plan", "Read an accessible JSON plan saved by --plan-out."); }
-      return await applyBeadsTransfer(ctx.pm_root, plan, beadsMutationAuthor(ctx.global.author), {
+      return await applyBeadsTransfer(ctx.pm_root, plan, await invocationAuthor(ctx.pm_root, ctx.global.author), {
         maxChunks: Number(optionString(ctx.options, "chunks") ?? 1),
         migrateIdentities: ctx.options.migrateIdentities === true || ctx.options["migrate-identities"] === true,
       });

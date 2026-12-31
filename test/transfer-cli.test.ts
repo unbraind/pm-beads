@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PmClient, schemaAddType } from '@unbrained/pm-cli/sdk';
+import { getHistoryPath, PmClient, readHistorySnapshot, schemaAddType } from '@unbrained/pm-cli/sdk';
 import { planBeadsTransfer, snapshotBeadsTransferSettings, applyBeadsTransfer } from '../transfer.ts';
 const root = resolve(import.meta.dirname, '..');
 
@@ -16,18 +16,27 @@ test('compiled CLI plans TOON/JSON, drains and replays chunks, and emits nonzero
   await installFixtureExtension(pmRoot, root, join(root, 'node_modules'));
   const file = join(dir, 'incoming.jsonl'), output = join(dir, 'plan.json');
   await writeFile(file, '{"id":"a","title":"A","description":"Synthetic payload omitted from receipts","dependencies":["b"]}\n{"id":"b","title":"Late B"}');
+  const cli = join(root, 'node_modules', '@unbrained', 'pm-cli', 'dist', 'cli.js');
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: '', GIT_CEILING_DIRECTORIES: tmpdir(), PM_AUTHOR: 'session-agent' };
   /** Use the real pinned host; no git executable exists on its PATH. */
-  const invoke = (...args: string[]) => spawnSync(process.execPath, [join(root, 'node_modules', '@unbrained', 'pm-cli', 'dist', 'cli.js'), '--path', pmRoot, '--author', 'cli-test', ...args], {
-    cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: '', GIT_CEILING_DIRECTORIES: tmpdir() },
+  const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, '--path', pmRoot, ...args], {
+    cwd: dir, encoding: 'utf8', env,
   });
   const planned = invoke('--json', 'beads', 'transfer', file, '--source', 'team', '--select', 'a', '--plan-out', output, '--chunk-size', '1');
   assert.equal(planned.status, 0, planned.stdout + planned.stderr);
   assert.equal(JSON.parse(planned.stdout).rows, 2); assert.ok(!planned.stdout.includes('Synthetic payload'));
   const first = invoke('beads-transfer', '--apply-plan', output);
   assert.equal(first.status, 0, first.stdout + first.stderr); assert.match(first.stdout, /complete: false/);
+  delete env.PM_AUTHOR;
   const second = invoke('--json', 'beads', 'transfer', '--apply-plan', output);
   assert.equal(second.status, 0, second.stdout + second.stderr); assert.equal(JSON.parse(second.stdout).complete, true);
-  assert.equal(JSON.parse(second.stdout).transferred, 2); assert.equal((await client.listAllComplete()).items.length, 2);
+  assert.equal(JSON.parse(second.stdout).transferred, 2);
+  const { items } = await client.listAllComplete();
+  assert.equal(items.length, 2);
+  for (const item of items) {
+    const history = await readHistorySnapshot(getHistoryPath(pmRoot, item.id), item.id);
+    assert.equal(history.entries[0]?.author, item.title === 'Late B' ? 'session-agent' : 'cli-test');
+  }
   const refused = invoke('--json', 'beads', 'transfer', file, '--source', 'team', '--select', 'a', '--max-rows', '1');
   assert.equal(refused.status, 2, refused.stdout + refused.stderr);
   const receipt = JSON.parse(refused.stdout);

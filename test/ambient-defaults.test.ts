@@ -11,7 +11,7 @@ import {
 import { applyBeadsTransfer, planBeadsTransfer, snapshotBeadsTransferSettings } from "../transfer.ts";
 import { acknowledgeBeadsSnapshot, applyBeadsReconciliation, parseBeadsSnapshot, planBeadsReconciliation } from "../reconcile.ts";
 import { migrateBeadIdentities } from "../identity.ts";
-import { beadsMutationAuthor, sourceCreateOptions } from "../mutation.ts";
+import { beadsMutationAuthor, invocationAuthor, sourceCreateOptions } from "../mutation.ts";
 import { harness, runCommand, runImport } from "./helpers.ts";
 
 /** Configure supported defaults, including a stored template carrying default tags and assignee. */
@@ -107,6 +107,15 @@ test("mutation authors resolve explicit invocation, environment and package fall
     delete process.env.PM_AUTHOR;
     assert.equal(beadsMutationAuthor(undefined), "pm-beads");
   } finally { if (previous === undefined) delete process.env.PM_AUTHOR; else process.env.PM_AUTHOR = previous; }
+});
+
+test("reviewed plans fall back to the package author in projects without a default", async t => {
+  const { pmRoot } = await receiver(t);
+  const settings = await readSettings(pmRoot);
+  settings.author_default = "";
+  await writeFile(join(pmRoot, "settings.json"), JSON.stringify(settings));
+  delete process.env.PM_AUTHOR;
+  assert.equal(await invocationAuthor(pmRoot), "pm-beads");
 });
 
 test("source creation policy explicitly replaces every supported receiver fallback", async t => {

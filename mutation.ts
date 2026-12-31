@@ -1,9 +1,14 @@
 /** Explicit creation policy for source-owned imports, independent of receiver defaults. */
-import type { PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
+import { readAuthorEnvironment, readSettings, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
 
 /** Resolve the invocation author once before forwarding it explicitly to every mutation. */
 export function beadsMutationAuthor(author: string | undefined): string {
   return author ?? process.env.PM_AUTHOR ?? "pm-beads";
+}
+
+/** Use the pm author precedence for commands that apply a reviewed plan. */
+export async function invocationAuthor(pmRoot: string, author?: string): Promise<string> {
+  return author ?? readAuthorEnvironment() ?? ((await readSettings(pmRoot)).author_default || "pm-beads");
 }
 
 /** Attribute newly imported edges explicitly, rather than using the SDK's fallback author. */

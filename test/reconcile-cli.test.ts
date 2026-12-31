@@ -6,18 +6,21 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import { getHistoryPath, readHistorySnapshot } from "@unbrained/pm-cli/sdk";
 import type { BeadsReconcilePlan } from "../reconcile.ts";
 
 const root = resolve(import.meta.dirname, "..");
 
 test("compiled CLI acknowledges, previews TOON/JSON, applies and refuses stale plans without git", async t => {
   const { dir, pmRoot, client } = await scratchTracker(t, "beads-cli-", { author: "cli-test", subdir: "tracker", name: "sample" });
-  await client.create({ title: "Initial", description: "[bead_id: bd-one]" });
+  const { item } = await client.create({ title: "Initial", description: "[bead_id: bd-one]" });
   await installFixtureExtension(pmRoot, root, join(root, "node_modules"));
   const file = join(dir, "incoming.jsonl"), output = join(dir, "review.json");
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: "", GIT_CEILING_DIRECTORIES: tmpdir() };
+  delete env.PM_AUTHOR;
   /** Invoke the real host with the installed compiled extension and no git on PATH. */
-  const invoke = (...args: string[]) => spawnSync(process.execPath, [join(root, "node_modules", "@unbrained", "pm-cli", "dist", "cli.js"), "--path", pmRoot, "--author", "cli-test", ...args], {
-    cwd: dir, encoding: "utf8", env: { ...process.env, PATH: "", GIT_CEILING_DIRECTORIES: tmpdir() },
+  const invoke = (...args: string[]) => spawnSync(process.execPath, [join(root, "node_modules", "@unbrained", "pm-cli", "dist", "cli.js"), "--path", pmRoot, ...args], {
+    cwd: dir, encoding: "utf8", env,
   });
   await writeFile(file, '{"id":"bd-missing","title":"Missing"}\n');
   const missing = invoke("--json", "beads", "reconcile", "--source", "team", file, "--acknowledge");
@@ -56,6 +59,8 @@ test("compiled CLI acknowledges, previews TOON/JSON, applies and refuses stale p
   const applied = invoke("--json", "beads", "reconcile", "--source", "team", "--apply-plan", output);
   assert.equal(applied.status, 0, applied.stderr);
   assert.equal(JSON.parse(applied.stdout).applied, 1);
+  const history = await readHistorySnapshot(getHistoryPath(pmRoot, item.id), item.id);
+  assert.equal(history.entries.at(-1)?.author, "cli-test");
   const stale = invoke("--json", "beads", "reconcile", "--source", "team", "--apply-plan", output);
   assert.equal(stale.status, 2);
   assert.match(stale.stdout + stale.stderr, /stale_base/);
@@ -68,8 +73,8 @@ test("documented import-export-acknowledge workflows accept title-only records w
   for (const document of ["README.md", "examples/snapshot-reconciliation.md"]) {
     const text = await readFile(join(root, document), "utf8");
     const section = document === "README.md" ? text.split("## Three-way snapshot reconciliation\n")[1] : text;
-    const block = section.match(/```sh\n([\s\S]*?)```/)?.[1];
-    assert.ok(block, `${document}: reconciliation shell example exists`);
+    const block = section.match(/```(?:text|sh)\n([\s\S]*?)```/)?.[1];
+    assert.ok(block, `${document}: reconciliation command example exists`);
     const commands = block.split("\n").filter(line => line.startsWith("pm beads "));
     const { dir, pmRoot, client } = await scratchTracker(t, "beads-doc-workflow-", { author: "cli-test", subdir: "tracker", name: "demo" });
     await installFixtureExtension(pmRoot, root, join(root, "node_modules"));
