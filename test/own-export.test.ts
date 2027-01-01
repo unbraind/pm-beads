@@ -1,7 +1,12 @@
 /** Items of a project that leave it as a Beads file and come back into the same project. */
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { roundTrip } from "./support/round-trip.ts";
+import { PmClient } from "@unbrained/pm-cli/sdk";
+import { harness, runImport } from "./helpers.ts";
+import { lines, roundTrip } from "./support/round-trip.ts";
 
 /** A project with an epic and a task below it that waits for a second task. */
 async function project(t: TestContext) {
@@ -21,6 +26,31 @@ test("--upsert brings an edited export back into the items it came from", async 
   const { title, parent, dependencies, bead_id } = after.get(plant)!;
   assert.deepEqual([title, parent, dependencies?.map(({ id, kind }) => [id, kind]), bead_id], ["Plant red roses", epic, [[soil, "blocked_by"]], undefined]);
   assert.deepEqual((await exported()).map(({ id }) => id).sort(), rows.map(({ id }) => id).sort());
+});
+
+test("upsert with a parent reads the complete tracker once for validation and planning", async t => {
+  const { client, load, items, epic, plant } = await project(t);
+  for (let index = 0; index < 100; index++) {
+    await client.create({ title: `Unrelated item ${index}`, type: "Task" });
+  }
+  const reads = t.mock.method(PmClient.prototype, "listAllComplete");
+  const rows = [{ id: plant, title: "Plant red roses", issue_type: "Task", status: "open", parent: epic }];
+  for (const option of [{ "validate-only": true }, { "dry-run": true }, {}]) {
+    reads.mock.resetCalls();
+    await load(rows, { ...option, upsert: true });
+    assert.equal(reads.mock.callCount(), 1);
+  }
+  assert.equal((await items()).find(item => item.id === plant)?.title, "Plant red roses");
+
+  const dir = mkdtempSync(join(tmpdir(), "beads-parent-preview-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ext = await harness();
+  t.after(() => ext.deactivate());
+  const source = join(dir, "standalone.jsonl");
+  writeFileSync(source, lines([{ id: epic, title: "Garden" }, ...rows]));
+  reads.mock.resetCalls();
+  assert.equal((await runImport(ext, { args: [source], options: { "validate-only": true }, pmRoot: join(dir, "absent") })).valid, true);
+  assert.equal(reads.mock.callCount(), 0);
 });
 
 test("a record with the same id and another time of creation is another item", async t => {
