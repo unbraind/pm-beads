@@ -6,13 +6,13 @@ status: closed
 priority: 1
 tags: []
 created_at: "2027-01-01T17:57:18.590Z"
-updated_at: "2027-01-01T19:21:22.319Z"
+updated_at: "2027-01-01T19:59:17.056Z"
 closed_at: "2027-01-01T18:16:28.602Z"
 completed_at: "2027-01-01T18:16:28.602Z"
 author: claude-orchestrator
 acceptance_criteria: "An import of an unchanged export writes nothing: no history, no schema, no updated_at. A changed parent is still moved without a cycle in between. A row that differs in one field is one update."
 repro_steps: "Create two tasks, one with the other as parent. Run pm beads export --output items.jsonl, then pm beads import items.jsonl --upsert three times, and count the history records of the child."
-resolution: "A row whose fields all have their value already is not written. Parents are set in the second pass only, each item straight to its target and in an order that closes no cycle, so no item is without a parent on the way. The identity field is registered before the first write of any kind, and not at all when nothing is written."
+resolution: "A row whose fields all have their value already is not written. An empty parent is taken away together with the other changes of its record. Parents are set in the second pass, each item straight to its target and in an order that closes no cycle, so no item is without a parent on the way. The identity field is registered before the first write of any kind, and not at all when nothing is written."
 expected_result: The history stays as it is.
 actual_result: "No new record, no schema change, and the same updated_at."
 files[4]{path,scope}:

@@ -160,15 +160,32 @@ test("--upsert reports a move that failed, and the move that waited for it", asy
   assert.deepEqual([now.get(plant), now.get(epic)], [epic, undefined]);
 });
 
-test("--upsert fails for a record whose parent cannot be taken away", async t => {
+test("--upsert takes a parent away together with the other changes of the record, or changes nothing", async t => {
   const { client, load, items, exported, said, epic, soil } = await project(t);
   await client.update(soil, { parent: epic });
-  const row = (await exported()).find(({ id }) => id === soil)!;
+  const row = { ...(await exported()).find(({ id }) => id === soil)!, title: "Buy compost", parent: "" };
+  const update = PmClient.prototype.update;
   const refusal = t.mock.method(PmClient.prototype, "update", () => Promise.reject(new Error("the disk is full")));
-  await assert.rejects(load([{ ...row, parent: "" }], { upsert: true }), /all 1 attempted record\(s\) failed/);
+  await assert.rejects(load([row], { upsert: true }), /all 1 attempted record\(s\) failed/);
   assert.equal(refusal.mock.callCount(), 1);
-  assert.ok(said.some(line => line.includes(`parent failed: ${soil} -> none`) && line.includes("the disk is full")), said.join("\n"));
-  assert.equal((await items()).find(item => item.id === soil)?.parent, epic);
+  assert.ok(said.some(line => line.includes("Record 1: update failed") && line.includes("the disk is full")), said.join("\n"));
+  const find = async () => (await items()).find(item => item.id === soil)!;
+  assert.deepEqual([(await find()).title, (await find()).parent], ["Buy soil", epic]);
+
+  refusal.mock.mockImplementation(update);
+  await load([row], { upsert: true });
+  assert.deepEqual([(await find()).title, (await find()).parent], ["Buy compost", undefined]);
+  assert.equal(refusal.mock.callCount(), 2);
+});
+
+test("--upsert keeps the parent of an item whose new parent could not be imported", async t => {
+  const { load, items, exported, said, epic, plant } = await project(t);
+  const rows = (await exported()).map(row => row.id === plant ? { ...row, parent: "bd-new" } : row);
+  t.mock.method(PmClient.prototype, "create", () => Promise.reject(new Error("the disk is full")));
+  const result = await load([...rows, { id: "bd-new", title: "New epic", issue_type: "epic", status: "open" }], { upsert: true });
+  assert.equal(result.skipped, 1);
+  assert.ok(said.some(line => line.includes(`parent skipped: ${plant}`) && line.includes("bd-new")), said.join("\n"));
+  assert.equal((await items()).find(item => item.id === plant)?.parent, epic);
 });
 
 test("--upsert does not count an item that it closes or links as unchanged", async t => {

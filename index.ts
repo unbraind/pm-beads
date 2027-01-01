@@ -541,6 +541,8 @@ function appendPlanningArgs(args: string[], item: BeadsItem, replace = false): v
     if (slot.value) args.push(`--${slot.name}`, slot.value);
     else if (replace && slot.aliases.some(alias => typeof item[alias] === "string")) args.push("--unset", slot.name);
   }
+  // Taking a parent away closes no cycle, so it is part of the update of the record. Parents are set in pass 2.
+  if (replace && typeof item.parent === "string" && !item.parent.trim()) args.push("--unset", "parent");
 }
 
 function resolveParentId(parent: unknown, beadToPm: Map<string, string>): string | undefined {
@@ -1668,6 +1670,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
   // Items that a row of this file has created, or has tried to change.
   const writtenHere = new Set<string>();
+  const withoutParent = new Set<string>();
   // Items of matched rows that need no write, neither for a field nor for a link.
   const unchanged = new Set<string>();
   for (let batchIdx = 0; batchIdx < batchCount; batchIdx++) {
@@ -1811,6 +1814,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             throw new Error(failureText(result, "pm update failed"));
           }
           pmId = existingPmId;
+          if (typeof item.parent === "string" && !item.parent.trim()) withoutParent.add(pmId);
           // Apply the terminal `closed` transition via `pm close` (the only
           // sanctioned path under require_close_reason). Skip it when the
           // item is already closed so a re-import stays idempotent and does
@@ -1951,31 +1955,28 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
     // Every target is known now, and the final tree has no cycle. Each item moves straight to its parent as soon as that
     // closes none in the tracker as it is at that moment, so no item is without a parent on the way.
-    const parentNow = new Map(relationshipItems.map(item => [item.id, item.parent]));
+    const parentNow = new Map(relationshipItems.map(item => [item.id, withoutParent.has(item.id!) ? undefined : item.parent]));
     const isBelow = (id: string | undefined, top: string) => {
       const seen = new Set<string>();
       for (let at = id; at !== undefined && !seen.has(at); at = parentNow.get(at)) { if (at === top) return true; seen.add(at); }
       return false;
     };
-    const targets = [...parentEdits.values()].map(entry => ({ pmId: entry.pmId, to: resolveParentId(entry.bead.parent, beadToPm) }));
-    parents += targets.filter(({ pmId, to }) => to !== undefined && parentNow.get(pmId) === to).length;
-    let waiting = targets.filter(({ pmId, to }) => parentNow.get(pmId) !== to);
+    let waiting: Array<{ pmId: string; to: string }> = [];
+    for (const { pmId, bead } of parentEdits.values()) {
+      const to = resolveParentId(bead.parent, beadToPm);
+      if (to !== undefined && parentNow.get(pmId) === to) parents++;
+      else if (to !== undefined) waiting.push({ pmId, to });
+      else if ((bead.parent as string).trim()) console.error(`  parent skipped: ${pmId}: no item was imported for ${bead.parent as string}`);
+    }
     for (let stuck = false; waiting.length > 0;) {
       const left: typeof waiting = [];
       for (const move of waiting) {
         // A move that waits for one that failed is tried in the end, and pm says why it is refused.
         if (!stuck && isBelow(move.to, move.pmId)) { left.push(move); continue; }
         unchanged.delete(move.pmId);
-        const parent = await write(["--path", pmRoot, "update", move.pmId, "--no-extensions", "--author", opts.author,
-          ...(move.to === undefined ? ["--unset", "parent"] : ["--parent", move.to])]);
-        if (parent.status !== 0) {
-          console.error(`  parent failed: ${move.pmId} -> ${move.to ?? "none"}: ${parent.stderr?.trim()}`);
-          // Taking a parent away is a change of the record itself, so the record was not imported.
-          if (move.to === undefined) { updated--; skipped++; failed++; }
-          continue;
-        }
-        parentNow.set(move.pmId, move.to);
-        if (move.to !== undefined) parents++;
+        const parent = await write(["--path", pmRoot, "update", move.pmId, "--no-extensions", "--author", opts.author, "--parent", move.to]);
+        if (parent.status === 0) { parentNow.set(move.pmId, move.to); parents++; }
+        else console.error(`  parent failed: ${move.pmId} -> ${move.to}: ${parent.stderr?.trim()}`);
       }
       stuck = left.length === waiting.length;
       waiting = left;
