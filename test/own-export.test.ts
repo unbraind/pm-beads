@@ -119,17 +119,56 @@ test("--upsert of an unchanged export writes nothing, and parents stay in place"
   assert.equal(edited?.title, "Plant white roses"); assert.equal(edited?.parent, epic);
 });
 
-test("--upsert compares only the first row of an item, and still moves parents", async t => {
-  const { load, items, exported, epic, plant } = await project(t);
+test("--upsert compares no row of an item that an earlier row has changed", async t => {
+  const { load, items, exported, plant } = await project(t);
   const rows = await exported();
   const row = rows.find(({ id }) => id === plant)!;
-  await load([...rows, { ...row, title: "First" }, row], { upsert: true });
+  const updates = t.mock.method(PmClient.prototype, "update");
+  const result = await load([...rows, { ...row, title: "First" }, row], { upsert: true });
+  assert.deepEqual(updates.mock.calls.map(({ arguments: [id, options] }) => [id, (options as { title?: string }).title]), [[plant, "First"], [plant, row.title]]);
+  assert.equal(result.unchanged, rows.length - 1);
   assert.equal((await items()).find(item => item.id === plant)?.title, row.title);
+});
 
-  // The task and its epic change places. Neither old link may close a cycle on the way.
-  await load(rows.map(other => other.id === plant ? { ...other, parent: "" } : other.id === epic ? { ...other, parent: plant } : other), { upsert: true });
+test("--upsert moves each item straight to its parent, in an order without a cycle", async t => {
+  const { client, load, items, exported, epic, soil, plant } = await project(t);
+  await client.update(epic, { parent: soil });
+  const rows = await exported();
+  const updates = t.mock.method(PmClient.prototype, "update");
+  // soil > epic > plant becomes plant > epic > soil. Only the last item of the file can move first.
+  const parents: Record<string, string> = { [soil]: epic, [epic]: plant, [plant]: "" };
+  const order = [soil, epic, plant].map(id => ({ ...rows.find(row => row.id === id)!, parent: parents[id] }));
+  const result = await load(order, { upsert: true });
+  assert.deepEqual(updates.mock.calls.map(({ arguments: [id] }) => id), [plant, epic, soil]);
   const now = new Map((await items()).map(item => [item.id, item.parent]));
-  assert.equal(now.get(plant), undefined); assert.equal(now.get(epic), plant);
+  assert.deepEqual([now.get(soil), now.get(epic), now.get(plant)], [epic, plant, undefined]);
+  assert.deepEqual([result.parents, result.unchanged], [2, undefined]);
+});
+
+test("--upsert reports a move that failed, and the move that waited for it", async t => {
+  const { load, items, exported, said, epic, soil, plant } = await project(t);
+  const rows = (await exported()).map(row => ({ ...row, ...(row.id === plant ? { parent: soil } : row.id === epic ? { parent: plant } : {}) }));
+  const update = PmClient.prototype.update;
+  t.mock.method(PmClient.prototype, "update", function (this: PmClient, ...args: Parameters<typeof update>) {
+    return args[0] === plant ? Promise.reject(new Error("the disk is full")) : update.apply(this, args);
+  });
+  const result = await load(rows, { upsert: true });
+  assert.equal(result.parents, 0);
+  assert.ok(said.some(line => line.includes(`parent failed: ${plant} -> ${soil}`) && line.includes("the disk is full")), said.join("\n"));
+  assert.ok(said.some(line => line.includes(`parent failed: ${epic} -> ${plant}`)), said.join("\n"));
+  const now = new Map((await items()).map(item => [item.id, item.parent]));
+  assert.deepEqual([now.get(plant), now.get(epic)], [epic, undefined]);
+});
+
+test("--upsert does not count an item that it closes or links as unchanged", async t => {
+  const { load, items, exported, epic, soil } = await project(t);
+  const rows = await exported();
+  const closed = await load(rows.map(row => row.id === soil ? { ...row, status: "closed", close_reason: "Bought" } : row), { upsert: true });
+  assert.equal(closed.unchanged, rows.length - 1);
+  assert.equal((await items()).find(item => item.id === soil)?.status, "closed");
+  const linked = await load((await exported()).map(row => row.id === epic ? { ...row, dependencies: [{ issue_id: epic, depends_on_id: soil, type: "blocks" }] } : row), { upsert: true });
+  assert.equal(linked.unchanged, rows.length - 1);
+  assert.ok((await items()).find(item => item.id === epic)?.dependencies?.some(({ id, kind }) => id === soil && kind === "blocked_by"));
 });
 
 test("an update changes nothing only when every flag is known and its value is there already", () => {

@@ -5,7 +5,7 @@
 ### Fixed
 
 - Profile and reduce Beads upsert work on large trackers ([pm-beads-3fqn](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-3fqn.toon))
-- Importing an unchanged export takes each parent away and sets it again ([pm-beads-upsert-unchanged](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-upsert-unchanged.toon))
+- Importing an unchanged export with --upsert takes each parent away and sets it again ([pm-beads-upsert-unchanged](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-upsert-unchanged.toon))
 
 ## 2027.1.1 - 2027-01-01
 

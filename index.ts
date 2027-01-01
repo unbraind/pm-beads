@@ -530,7 +530,7 @@ function beadDeadline(item: BeadsItem): string | undefined {
  * @param item - The Beads record to source values from.
  * @param replace - Whether explicit empty values clear existing receiver fields.
  */
-function appendPlanningArgs(args: string[], item: BeadsItem, replace = false, parentStays = false): void {
+function appendPlanningArgs(args: string[], item: BeadsItem, replace = false): void {
   const slots = [
     { name: "deadline", aliases: ["deadline", "due_date", "due_at"], value: beadDeadline(item) },
     { name: "assignee", aliases: ["assignee", "owner"], value: beadAssignee(item) },
@@ -541,8 +541,6 @@ function appendPlanningArgs(args: string[], item: BeadsItem, replace = false, pa
     if (slot.value) args.push(`--${slot.name}`, slot.value);
     else if (replace && slot.aliases.some(alias => typeof item[alias] === "string")) args.push("--unset", slot.name);
   }
-  // Clear a parent that changes before pass 2: retained links can create transient cycles during a valid rewire.
-  if (replace && typeof item.parent === "string" && !parentStays) args.push("--unset", "parent");
 }
 
 function resolveParentId(parent: unknown, beadToPm: Map<string, string>): string | undefined {
@@ -1575,13 +1573,15 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   const hasFilter = Boolean(opts.filter.statuses || opts.filter.types);
   let identityFieldReady = false;
   let registrationFailure: unknown;
-  /** Register the field before the first write, and not at all when every row is unchanged. */
-  const write = (args: string[], description: string | undefined) => {
-    if (!identityFieldReady) {
-      try { registerBeadIdentityField(pmRoot, opts.author); }
-      catch (error) { registrationFailure = error; throw error; }
-      identityFieldReady = true;
-    }
+  /** Register the field before the first write of any kind, and not at all when nothing is written. */
+  const registerField = () => {
+    if (identityFieldReady) return;
+    try { registerBeadIdentityField(pmRoot, opts.author); }
+    catch (error) { registrationFailure = error; throw error; }
+    identityFieldReady = true;
+  };
+  const write = (args: string[], description?: string) => {
+    registerField();
     return mutateImportedItem(args, pmRoot, description, opts.author);
   };
   let filtered = 0;
@@ -1666,9 +1666,8 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   const legacyItems = new Set(existingItems.filter(item => item.bead_id === undefined && legacyBeadIdentity(item.description)).map(item => item.id));
   assertImportParentGraph(records, relationshipItems, existingIndex, legacyItems, opts);
 
-  // Items that a row of this file has reached, and the parents that they have until pass 2.
+  // Items that a row of this file has created, or has tried to change.
   const writtenHere = new Set<string>();
-  const parentNow = new Map<string, string | undefined>();
   // Items of matched rows that need no write, neither for a field nor for a link.
   const unchanged = new Set<string>();
   for (let batchIdx = 0; batchIdx < batchCount; batchIdx++) {
@@ -1777,20 +1776,15 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           const tagsNow = tags ?? (marked.type ? JSON.stringify(marked.labels) : undefined);
           const tagsAt = tagsNow ? updArgs.push("--tags", tagsNow) - 1 : undefined; // --tags replaces; idempotent re-import
           written = tagsNow ?? JSON.stringify(before?.tags ?? []);
-          // The parents that stay are part of the final tree, which has no cycle, so they cannot close one in between.
-          const parentBefore = parentNow.has(existingPmId) ? parentNow.get(existingPmId) : before?.parent;
-          const parentAfter = typeof item.parent === "string" && item.parent.trim()
-            ? resolveParentId(item.parent, beadToPm) : undefined;
-          const parentStays = parentAfter === parentBefore;
-          appendPlanningArgs(updArgs, item, true, parentStays);
-          if (typeof item.parent === "string") parentNow.set(existingPmId, parentStays ? parentBefore : undefined);
+          appendPlanningArgs(updArgs, item, true);
           updArgs.push(...textArgs(item, before), ...closingArgs(closing, status, { ...before, status: existing?.status }));
           // A matched upsert necessarily has the normalized source id used by the index. An item of this project needs none.
           if (!existing?.own) updArgs.push("--bead-id", beadId!);
-          // Only the first row of an item can be compared: `before` does not have every field that an earlier row wrote.
+          // Once a row has written to the item, `before` does not have all of it, so later rows are not compared.
           const same = !writtenHere.has(existingPmId) && before !== undefined && changesNothing(updArgs, before);
-          if (same) unchanged.add(existingPmId);
-          else unchanged.delete(existingPmId);
+          const closes = routeCloseUpdate && existing?.status !== "closed";
+          if (same && !closes) unchanged.add(existingPmId);
+          else { unchanged.delete(existingPmId); writtenHere.add(existingPmId); }
           let result = same ? { status: 0, stdout: "", stderr: "", error: undefined } : await write(updArgs, description);
           // `pm create` maps synonym types (bug -> Issue, story -> Feature, ...)
           // through its fallback table, but `pm update` validates types strictly.
@@ -1821,7 +1815,8 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           // sanctioned path under require_close_reason). Skip it when the
           // item is already closed so a re-import stays idempotent and does
           // not append a second bogus close.
-          if (routeCloseUpdate && existing?.status !== "closed") {
+          if (closes) {
+            registerField();
             await closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
           }
           updated++;
@@ -1877,7 +1872,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           imported++;
         }
         if (beadId) beadToPm.set(beadId, pmId);
-        writtenHere.add(pmId);
+        if (!existingPmId) writtenHere.add(pmId);
         itemsBefore.set(pmId, { ...afterImport(item, itemsBefore.get(pmId), pmId, written), ...closingAfter(closing, existing?.status === status) });
         touched.push({ beadId, pmId, upserted: Boolean(existingPmId), bead: item,
           links: [...blockers.map(id => ({ id, kind: "blocked_by" as const })), ...readLooseLinks(item)] });
@@ -1940,14 +1935,13 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
         const depArgs = ["--path", pmRoot, "update", entry.pmId, "--no-extensions", "--author", opts.author];
         for (const link of added) depArgs.push("--dep", sourceDependency(link.pm!, opts.author, link.kind));
         for (const edge of removed) depArgs.push("--dep-remove", `id=${JSON.stringify(edge.id)},kind=blocked_by`);
-        const dep = await mutateImportedItem(depArgs, pmRoot, undefined, opts.author);
+        const dep = await write(depArgs);
         if (dep.status === 0) edges += links.length;
         else console.error(`  dep replace failed: ${entry.pmId}: ${dep.stderr?.trim()}`);
       } else {
         for (const link of links) {
-          const dep = await mutateImportedItem(
+          const dep = await write(
             ["--path", pmRoot, "update", entry.pmId, "--no-extensions", "--author", opts.author, "--dep", sourceDependency(link.pm!, opts.author, link.kind)],
-            pmRoot, undefined, opts.author,
           );
           if (dep.status === 0) edges++;
           else console.error(`  dep failed: ${entry.pmId} -> ${link.pm}: ${dep.stderr?.trim()}`);
@@ -1955,18 +1949,31 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       }
     }
 
-    for (const entry of parentEdits.values()) {
-      const parentId = resolveParentId(entry.bead.parent, beadToPm);
-      if (parentId && parentNow.get(entry.pmId) === parentId) parents++;
-      else if (parentId) {
-        unchanged.delete(entry.pmId);
-        const parent = await mutateImportedItem(
-          ["--path", pmRoot, "update", entry.pmId, "--no-extensions", "--author", opts.author, "--parent", parentId],
-          pmRoot, undefined, opts.author,
-        );
-        if (parent.status === 0) parents++;
-        else console.error(`  parent failed: ${entry.pmId} -> ${parentId}: ${parent.stderr?.trim()}`);
+    // Every target is known now, and the final tree has no cycle. Each item moves straight to its parent as soon as that
+    // closes none in the tracker as it is at that moment, so no item is without a parent on the way.
+    const parentNow = new Map(relationshipItems.map(item => [item.id, item.parent]));
+    const isBelow = (id: string | undefined, top: string) => {
+      const seen = new Set<string>();
+      for (let at = id; at !== undefined && !seen.has(at); at = parentNow.get(at)) { if (at === top) return true; seen.add(at); }
+      return false;
+    };
+    const targets = [...parentEdits.values()].map(entry => ({ pmId: entry.pmId, to: resolveParentId(entry.bead.parent, beadToPm) }));
+    parents += targets.filter(({ pmId, to }) => to !== undefined && parentNow.get(pmId) === to).length;
+    let waiting = targets.filter(({ pmId, to }) => parentNow.get(pmId) !== to);
+    for (let stuck = false; waiting.length > 0;) {
+      const left: typeof waiting = [];
+      for (const move of waiting) {
+        // A move that waits for one that failed is tried in the end, and pm says why it is refused.
+        if (!stuck && isBelow(move.to, move.pmId)) { left.push(move); continue; }
+        unchanged.delete(move.pmId);
+        const parent = await write(["--path", pmRoot, "update", move.pmId, "--no-extensions", "--author", opts.author,
+          ...(move.to === undefined ? ["--unset", "parent"] : ["--parent", move.to])]);
+        if (parent.status !== 0) { console.error(`  parent failed: ${move.pmId} -> ${move.to ?? "none"}: ${parent.stderr?.trim()}`); continue; }
+        parentNow.set(move.pmId, move.to);
+        if (move.to !== undefined) parents++;
       }
+      stuck = left.length === waiting.length;
+      waiting = left;
     }
 
     // Report the SDK limitation after item and relationship mutations finish.
