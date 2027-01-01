@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Importing an unchanged export takes each parent away and sets it again ([pm-beads-upsert-unchanged](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-upsert-unchanged.toon))
+
 ## 2027.1.1 - 2027-01-01
 
 ### Fixed

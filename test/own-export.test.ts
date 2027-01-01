@@ -95,3 +95,38 @@ test("a record without a time of creation, and every merge strategy, finds the o
   await load([{ ...row, created_at: null }], { upsert: true });
   assert.deepEqual((await items()).map(({ title }) => title).sort(), ["Buy more soil", "Garden", "Plant roses"]);
 });
+
+test("--upsert of an unchanged export writes nothing, and parents stay in place", async t => {
+  const { client, load, items, exported, epic, plant } = await project(t);
+  // Every kind of field that an export carries, and a type that Beads does not have.
+  const stone = (await client.create({ title: "Loose stone", type: "Issue", priority: 1, tags: "path,garden", assignee: "kim", deadline: "2027-05-01", sprint: "spring", release: "v1", acceptanceCriteria: "It is fixed", body: "Use mortar", estimatedMinutes: "30", comment: ["Seen today"], note: ["Bring tools"] })).item.id;
+  await client.close(stone, "Fixed with mortar");
+  const rows = await exported();
+  const before = await items();
+  const updates = t.mock.method(PmClient.prototype, "update");
+  const result = await load(rows, { upsert: true });
+  assert.equal(updates.mock.callCount(), 0);
+  assert.deepEqual([result.updated, result.unchanged], [rows.length, rows.length]);
+  assert.equal(result.parents, rows.filter(row => row.parent).length);
+  // Every write changes `updated_at`.
+  assert.deepEqual(await items(), before);
+
+  // One edited row is one update, and its parent is not taken away in between.
+  await load(rows.map(row => row.id === plant ? { ...row, title: "Plant white roses" } : row), { upsert: true });
+  assert.deepEqual(updates.mock.calls.map(call => call.arguments[0]), [plant]);
+  const edited = (await items()).find(item => item.id === plant);
+  assert.equal(edited?.title, "Plant white roses"); assert.equal(edited?.parent, epic);
+});
+
+test("--upsert compares only the first row of an item, and still moves parents", async t => {
+  const { load, items, exported, epic, plant } = await project(t);
+  const rows = await exported();
+  const row = rows.find(({ id }) => id === plant)!;
+  await load([...rows, { ...row, title: "First" }, row], { upsert: true });
+  assert.equal((await items()).find(item => item.id === plant)?.title, row.title);
+
+  // The task and its epic change places. Neither old link may close a cycle on the way.
+  await load(rows.map(other => other.id === plant ? { ...other, parent: "" } : other.id === epic ? { ...other, parent: plant } : other), { upsert: true });
+  const now = new Map((await items()).map(item => [item.id, item.parent]));
+  assert.equal(now.get(plant), undefined); assert.equal(now.get(epic), plant);
+});

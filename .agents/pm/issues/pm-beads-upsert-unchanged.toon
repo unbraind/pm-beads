@@ -1,0 +1,25 @@
+id: pm-beads-upsert-unchanged
+title: Importing an unchanged export takes each parent away and sets it again
+description: "pm beads import FILE --upsert clears the parent of every matched item that has one and sets it again at the end. Each import adds two history records per child, and an import that is interrupted in between leaves items without a parent. Rows that change nothing also go through a full update each, so with 3,688 items the import did not finish in 100 seconds."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2027-01-01T17:57:18.590Z"
+updated_at: "2027-01-01T18:16:28.626Z"
+closed_at: "2027-01-01T18:16:28.602Z"
+completed_at: "2027-01-01T18:16:28.602Z"
+author: claude-orchestrator
+acceptance_criteria: "An import of an unchanged export writes nothing: no history, no schema, no updated_at. A changed parent is still moved without a cycle in between. A row that differs in one field is one update."
+repro_steps: "Create two tasks, one with the other as parent. Run pm beads export --output items.jsonl, then pm beads import items.jsonl --upsert three times, and count the history records of the child."
+resolution: "A row whose fields all have their value already is not written, a parent that stays is not cleared, and the identity field is registered only before the first write. The result counts such items as unchanged."
+expected_result: The history stays as it is.
+actual_result: "No new record, no schema change, and the same updated_at."
+files[3]{path,scope}:
+  index.ts,project
+  README.md,project
+  test/own-export.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-name-pattern='--upsert (of an unchanged export|compares only)' test/own-export.test.ts,project,claude-orchestrator,"2027-01-01T17:57:27.542Z",local_mutation,fix/upsert-unchanged
+close_reason: "Importing an unchanged export of three items twice leaves the history of the child at the same length, and no update is sent. With 3,688 items the import takes 6 CPU seconds and changes no file of the tracker. All 626 tests pass."
+body: ""
