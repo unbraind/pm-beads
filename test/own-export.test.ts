@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
+import { changesNothing, type PmItem } from "../index.ts";
 import { harness, runImport } from "./helpers.ts";
 import { lines, roundTrip } from "./support/round-trip.ts";
 
@@ -94,4 +95,120 @@ test("a record without a time of creation, and every merge strategy, finds the o
   assert.equal((await items()).find(({ id }) => id === soil)?.title, "Buy soil");
   await load([{ ...row, created_at: null }], { upsert: true });
   assert.deepEqual((await items()).map(({ title }) => title).sort(), ["Buy more soil", "Garden", "Plant roses"]);
+});
+
+test("--upsert of an unchanged export writes nothing, and parents stay in place", async t => {
+  const { client, load, items, exported, epic, plant } = await project(t);
+  // Every kind of field that an export carries, and a type that Beads does not have.
+  const stone = (await client.create({ title: "Loose stone", type: "Issue", priority: 1, tags: "path,garden", assignee: "kim", deadline: "2027-05-01", sprint: "spring", release: "v1", acceptanceCriteria: "It is fixed", body: "Use mortar", estimatedMinutes: "30", comment: ["Seen today"], note: ["Bring tools"] })).item.id;
+  await client.close(stone, "Fixed with mortar");
+  const rows = await exported();
+  const before = await items();
+  const updates = t.mock.method(PmClient.prototype, "update");
+  const result = await load(rows, { upsert: true });
+  assert.equal(updates.mock.callCount(), 0);
+  assert.deepEqual([result.updated, result.unchanged], [rows.length, rows.length]);
+  assert.equal(result.parents, rows.filter(row => row.parent).length);
+  // Every write changes `updated_at`.
+  assert.deepEqual(await items(), before);
+
+  // One edited row is one update, and its parent is not taken away in between.
+  await load(rows.map(row => row.id === plant ? { ...row, title: "Plant white roses" } : row), { upsert: true });
+  assert.deepEqual(updates.mock.calls.map(call => call.arguments[0]), [plant]);
+  const edited = (await items()).find(item => item.id === plant);
+  assert.equal(edited?.title, "Plant white roses"); assert.equal(edited?.parent, epic);
+});
+
+test("--upsert compares no row of an item that an earlier row has changed", async t => {
+  const { load, items, exported, plant } = await project(t);
+  const rows = await exported();
+  const row = rows.find(({ id }) => id === plant)!;
+  const updates = t.mock.method(PmClient.prototype, "update");
+  const result = await load([...rows, { ...row, title: "First" }, row], { upsert: true });
+  assert.deepEqual(updates.mock.calls.map(({ arguments: [id, options] }) => [id, (options as { title?: string }).title]), [[plant, "First"], [plant, row.title]]);
+  assert.equal(result.unchanged, rows.length - 1);
+  assert.equal((await items()).find(item => item.id === plant)?.title, row.title);
+});
+
+test("--upsert moves each item straight to its parent, in an order without a cycle", async t => {
+  const { client, load, items, exported, epic, soil, plant } = await project(t);
+  await client.update(epic, { parent: soil });
+  const rows = await exported();
+  const updates = t.mock.method(PmClient.prototype, "update");
+  // soil > epic > plant becomes plant > epic > soil. Only the last item of the file can move first.
+  const parents: Record<string, string> = { [soil]: epic, [epic]: plant, [plant]: "" };
+  const order = [soil, epic, plant].map(id => ({ ...rows.find(row => row.id === id)!, parent: parents[id] }));
+  const result = await load(order, { upsert: true });
+  assert.deepEqual(updates.mock.calls.map(({ arguments: [id] }) => id), [plant, epic, soil]);
+  const now = new Map((await items()).map(item => [item.id, item.parent]));
+  assert.deepEqual([now.get(soil), now.get(epic), now.get(plant)], [epic, plant, undefined]);
+  assert.deepEqual([result.parents, result.unchanged], [2, undefined]);
+});
+
+test("--upsert reports a move that failed, and the move that waited for it", async t => {
+  const { load, items, exported, said, epic, soil, plant } = await project(t);
+  const rows = (await exported()).map(row => ({ ...row, ...(row.id === plant ? { parent: soil } : row.id === epic ? { parent: plant } : {}) }));
+  const update = PmClient.prototype.update;
+  t.mock.method(PmClient.prototype, "update", function (this: PmClient, ...args: Parameters<typeof update>) {
+    return args[0] === plant ? Promise.reject(new Error("the disk is full")) : update.apply(this, args);
+  });
+  const result = await load(rows, { upsert: true });
+  assert.equal(result.parents, 0);
+  assert.ok(said.some(line => line.includes(`parent failed: ${plant} -> ${soil}`) && line.includes("the disk is full")), said.join("\n"));
+  assert.ok(said.some(line => line.includes(`parent failed: ${epic} -> ${plant}`)), said.join("\n"));
+  const now = new Map((await items()).map(item => [item.id, item.parent]));
+  assert.deepEqual([now.get(plant), now.get(epic)], [epic, undefined]);
+});
+
+test("--upsert takes a parent away together with the other changes of the record, or changes nothing", async t => {
+  const { client, load, items, exported, said, epic, soil } = await project(t);
+  await client.update(soil, { parent: epic });
+  const row = { ...(await exported()).find(({ id }) => id === soil)!, title: "Buy compost", parent: "" };
+  const update = PmClient.prototype.update;
+  const refusal = t.mock.method(PmClient.prototype, "update", () => Promise.reject(new Error("the disk is full")));
+  await assert.rejects(load([row], { upsert: true }), /all 1 attempted record\(s\) failed/);
+  assert.equal(refusal.mock.callCount(), 1);
+  assert.ok(said.some(line => line.includes("Record 1: update failed") && line.includes("the disk is full")), said.join("\n"));
+  const find = async () => (await items()).find(item => item.id === soil)!;
+  assert.deepEqual([(await find()).title, (await find()).parent], ["Buy soil", epic]);
+
+  refusal.mock.mockImplementation(update);
+  await load([row], { upsert: true });
+  assert.deepEqual([(await find()).title, (await find()).parent], ["Buy compost", undefined]);
+  assert.equal(refusal.mock.callCount(), 2);
+});
+
+test("--upsert keeps the parent of an item whose new parent could not be imported", async t => {
+  const { load, items, exported, said, epic, plant } = await project(t);
+  const rows = (await exported()).map(row => row.id === plant ? { ...row, parent: "bd-new" } : row);
+  t.mock.method(PmClient.prototype, "create", () => Promise.reject(new Error("the disk is full")));
+  const result = await load([...rows, { id: "bd-new", title: "New epic", issue_type: "epic", status: "open" }], { upsert: true });
+  assert.deepEqual([result.skipped, result.unchanged], [1, rows.length - 1]);
+  assert.ok(said.some(line => line.includes(`parent skipped: ${plant}`) && line.includes("bd-new")), said.join("\n"));
+  assert.equal((await items()).find(item => item.id === plant)?.parent, epic);
+});
+
+test("--upsert does not count an item that it closes or links as unchanged", async t => {
+  const { load, items, exported, epic, soil } = await project(t);
+  const rows = await exported();
+  const closed = await load(rows.map(row => row.id === soil ? { ...row, status: "closed", close_reason: "Bought" } : row), { upsert: true });
+  assert.equal(closed.unchanged, rows.length - 1);
+  assert.equal((await items()).find(item => item.id === soil)?.status, "closed");
+  const linked = await load((await exported()).map(row => row.id === epic ? { ...row, dependencies: [{ issue_id: epic, depends_on_id: soil, type: "blocks" }] } : row), { upsert: true });
+  assert.equal(linked.unchanged, rows.length - 1);
+  assert.ok((await items()).find(item => item.id === epic)?.dependencies?.some(({ id, kind }) => id === soil && kind === "blocked_by"));
+});
+
+test("an update changes nothing only when every flag is known and its value is there already", () => {
+  const item = { id: "demo-1", title: "Wall", type: "Issue", status: "open", priority: 1, tags: ["path", "garden"], parent: "demo-2" } as PmItem;
+  const same = (flags: string[], before = item) => changesNothing(["--path", "/tracker", "--json", "update", "demo-1", "--no-extensions", "--author", "kim", ...flags], before);
+  for (const flags of [
+    [], ["--title", "Wall", "--type", "issue", "--priority", "1"], ["--tags", '["garden","path"]'], ["--tags", "garden,path"],
+    ["--unset", "deadline"], ["--unset", "acceptance-criteria"], ["--description", ""],
+  ]) assert.ok(same(flags), flags.join(" "));
+  for (const flags of [
+    ["--title", "wall"], ["--type", "Task"], ["--priority", "2"], ["--tags", '["garden"]'], ["--unset", "parent"], ["--bead-id", "bd-1"],
+    ["--tags", "[draft],garden"], ["--status", "open"], ["--note", "text=Seen"], ["--title", "Wall", "--body", "New"],
+  ]) assert.ok(!same(flags), flags.join(" "));
+  assert.ok(!same(["--tags", "garden"], { ...item, tags: undefined }));
 });

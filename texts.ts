@@ -81,9 +81,13 @@ export function textFields(item: PmItem, id: string | undefined): Partial<BeadsI
   };
 }
 
-/** Read the value of `--tags` in both of its forms. */
-function tagList(tags: string): string[] {
-  return tags.trim().startsWith("[") ? JSON.parse(tags) as string[] : tags.split(",");
+/** Read the value of `--tags`, which can be a JSON array or a list with commas. */
+export function tagList(tags: string): string[] {
+  if (tags.trim().startsWith("[")) {
+    // A list with commas can begin with a tag such as "[draft]".
+    try { return JSON.parse(tags) as string[]; } catch { return tags.split(","); }
+  }
+  return tags.split(",");
 }
 
 /** Name a type that the workspace does not have among the tags, in place of an earlier one. */

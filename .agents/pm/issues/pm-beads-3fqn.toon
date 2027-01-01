@@ -2,12 +2,17 @@ id: pm-beads-3fqn
 title: Profile and reduce Beads upsert work on large trackers
 description: Profile the README upsert workflow on a copy of the large public tracker with both output budgets. Keep mutation validation and compare outputs and resulting state before proposing a package change.
 type: Issue
-status: in_progress
+status: closed
 priority: 2
 tags: []
 created_at: "2027-01-01T16:48:56.434Z"
-updated_at: "2027-01-01T17:14:42.249Z"
+updated_at: "2027-01-01T19:20:33.811Z"
+closed_at: "2027-01-01T19:00:59.684Z"
+completed_at: "2027-01-01T19:00:59.684Z"
 author: codex-agent
+resolution: The import validates and plans with one certified read of the tracker instead of two.
+expected_result: One complete read for an import with parent links.
+actual_result: "One read for validation only, for a preview and for an import."
 comments[4]{created_at,author,text}:
   "2027-01-01T16:49:08.514Z",codex-agent,"Baseline: build origin/main, warm the full upsert on a disposable copy, measure both host output budgets, then profile the package and SDK mutation path."
   "2027-01-01T16:57:07.509Z",codex-agent,"Node CPU profiles and SDK call timings isolate a duplicate complete tracker read when Beads rows carry parents. A warmed preview spent 1.04 and 1.00 seconds on two complete reads, with 3.87 seconds total. Share the same certified rows across validation and planning. The full import exceeded 100 seconds. Standalone pm schema registration took 10.88 seconds on first registration and 1.35 seconds on repeat. The pm SDK alone took 1.37 seconds for 80 scalar updates. The host rejects universal output controls for this importer with exit 2."
@@ -21,4 +26,5 @@ tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   "PATH=\"$PWD/node_modules/.bin:$PATH\" node --test --experimental-test-coverage --test-coverage-include=index.ts test/own-export.test.ts test/import-paths.test.ts test/list-all-refusals.test.ts test/item-access.test.ts",project,240,codex-agent,"2027-01-01T17:02:28.598Z",local_mutation,fix/large-trackers
 docs[1]{path,scope}:
   README.md,project
+close_reason: "A preview of 3,688 rows takes 2.75 instead of 4.59 seconds. The output and the written files are the same byte for byte for previews, validation and five selected rows. Importing all rows still took over 100 seconds after this change, because each row was written one by one. That is solved separately in the item pm-beads-upsert-unchanged."
 body: ""

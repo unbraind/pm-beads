@@ -41,7 +41,7 @@ import { registerReconcileCommands } from "./reconcile.ts";
 export * from "./reconcile.ts";
 import { BEADS_NATIVE_FIELDS, registerSidecarCommands } from "./sidecar.ts";
 import { closingAfter, closingArgs, closingFields, closingOf, closingText, type Closing } from "./closing.ts";
-import { TEXT_FIELDS, afterImport, deletedIds, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, withoutLinksTo, type Remark } from "./texts.ts";
+import { TEXT_FIELDS, afterImport, deletedIds, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, withoutLinksTo, type Remark, tagList } from "./texts.ts";
 export * from "./sidecar.ts";
 import { registerTransferCommands } from "./transfer.ts";
 export * from "./transfer.ts";
@@ -541,8 +541,8 @@ function appendPlanningArgs(args: string[], item: BeadsItem, replace = false): v
     if (slot.value) args.push(`--${slot.name}`, slot.value);
     else if (replace && slot.aliases.some(alias => typeof item[alias] === "string")) args.push("--unset", slot.name);
   }
-  // Clear supplied parents before pass 2: retained links can create transient cycles during a valid rewire.
-  if (replace && typeof item.parent === "string") args.push("--unset", "parent");
+  // Taking a parent away closes no cycle, so it is part of the update of the record. Parents are set in pass 2.
+  if (replace && typeof item.parent === "string" && !item.parent.trim()) args.push("--unset", "parent");
 }
 
 function resolveParentId(parent: unknown, beadToPm: Map<string, string>): string | undefined {
@@ -1401,6 +1401,33 @@ function assertBeadsReportImportable(report: ValidationReport): void {
   );
 }
 
+/** Fields whose flag carries the value as the item stores it. */
+const PLAIN_FIELDS = new Set(["title", "description", "priority", "assignee", "sprint", "release", "deadline", "bead_id", "acceptance_criteria", "estimated_minutes", "body"]);
+
+/**
+ * Whether an update would leave an item as it is, so that importing an unchanged export does not go through every item.
+ * A flag that is not known here, or a value in another form, counts as a change and goes to pm.
+ *
+ * @param args - The arguments of `pm update`, in which every flag but `--no-extensions` has a value.
+ * @param before - The item as the tracker has it.
+ */
+export function changesNothing(args: readonly string[], before: PmItem): boolean {
+  const item = before as unknown as Record<string, unknown>;
+  for (let i = args.indexOf("update") + 2; i < args.length; i++) {
+    if (args[i] === "--no-extensions") continue;
+    const flag = args[i], value = args[++i];
+    if (flag === "--author") continue;
+    const field = (flag === "--unset" ? value : flag.slice(2)).replaceAll("-", "_");
+    if (flag === "--unset") { if (item[field] !== undefined) return false; }
+    // An export writes "issue" for the type "Issue", and pm finds types without regard to case.
+    else if (field === "type") { if (before.type?.toLowerCase() !== value.toLowerCase()) return false; }
+    else if (field === "tags") {
+      if (JSON.stringify(tagList(value).sort()) !== JSON.stringify([...before.tags ?? []].sort())) return false;
+    } else if (!PLAIN_FIELDS.has(field) || String(item[field] ?? "") !== value) return false;
+  }
+  return true;
+}
+
 /** Reuse local SDK mutations; retain the CLI transport when no initialized local tracker is available. */
 async function mutateImportedItem(args: string[], pmRoot: string, description: string | undefined, author: string) {
   try { await assertInitializedTracker(pmRoot); }
@@ -1547,6 +1574,18 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
   const hasFilter = Boolean(opts.filter.statuses || opts.filter.types);
   let identityFieldReady = false;
+  let registrationFailure: unknown;
+  /** Register the field before the first write of any kind, and not at all when nothing is written. */
+  const registerField = () => {
+    if (identityFieldReady) return;
+    try { registerBeadIdentityField(pmRoot, opts.author); }
+    catch (error) { registrationFailure = error; throw error; }
+    identityFieldReady = true;
+  };
+  const write = (args: string[], description?: string) => {
+    registerField();
+    return mutateImportedItem(args, pmRoot, description, opts.author);
+  };
   let filtered = 0;
 
   // `fail` is an all-or-nothing policy. Detect collisions with both the
@@ -1629,6 +1668,11 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   const legacyItems = new Set(existingItems.filter(item => item.bead_id === undefined && legacyBeadIdentity(item.description)).map(item => item.id));
   assertImportParentGraph(records, relationshipItems, existingIndex, legacyItems, opts);
 
+  // Items that a row of this file has created, or has tried to change.
+  const writtenHere = new Set<string>();
+  const withoutParent = new Set<string>();
+  // Items of matched rows that need no write, neither for a field nor for a link.
+  const unchanged = new Set<string>();
   for (let batchIdx = 0; batchIdx < batchCount; batchIdx++) {
     const batchStart = batchIdx * batchSize;
     const batchEnd = Math.min(batchStart + batchSize, records.length);
@@ -1703,10 +1747,6 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
         continue;
       }
 
-      if (!identityFieldReady) {
-        registerBeadIdentityField(pmRoot, opts.author);
-        identityFieldReady = true;
-      }
       const description = baseDescription;
 
       try {
@@ -1743,7 +1783,12 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           updArgs.push(...textArgs(item, before), ...closingArgs(closing, status, { ...before, status: existing?.status }));
           // A matched upsert necessarily has the normalized source id used by the index. An item of this project needs none.
           if (!existing?.own) updArgs.push("--bead-id", beadId!);
-          let result = await mutateImportedItem(updArgs, pmRoot, description, opts.author);
+          // Once a row has written to the item, `before` does not have all of it, so later rows are not compared.
+          const same = !writtenHere.has(existingPmId) && before !== undefined && changesNothing(updArgs, before);
+          const closes = routeCloseUpdate && existing?.status !== "closed";
+          if (same && !closes) unchanged.add(existingPmId);
+          else { unchanged.delete(existingPmId); writtenHere.add(existingPmId); }
+          let result = same ? { status: 0, stdout: "", stderr: "", error: undefined } : await write(updArgs, description);
           // `pm create` maps synonym types (bug -> Issue, story -> Feature, ...)
           // through its fallback table, but `pm update` validates types strictly.
           // A bead whose issue_type is such a synonym imports fine on create yet
@@ -1763,17 +1808,19 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
               if (tagsAt === undefined) retryArgs.push("--tags", written);
               else retryArgs[tagsAt - 2] = written;
             }
-            result = await mutateImportedItem(retryArgs, pmRoot, description, opts.author);
+            result = await write(retryArgs, description);
           }
           if (result.status !== 0) {
             throw new Error(failureText(result, "pm update failed"));
           }
           pmId = existingPmId;
+          if (typeof item.parent === "string" && !item.parent.trim()) withoutParent.add(pmId);
           // Apply the terminal `closed` transition via `pm close` (the only
           // sanctioned path under require_close_reason). Skip it when the
           // item is already closed so a re-import stays idempotent and does
           // not append a second bogus close.
-          if (routeCloseUpdate && existing?.status !== "closed") {
+          if (closes) {
+            registerField();
             await closeImportedItem(pmRoot, pmId, item, beadId, opts.author);
           }
           updated++;
@@ -1807,13 +1854,13 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
             if (!spawnArgs.includes(`--${field}`)) spawnArgs.push("--unset", field);
           }
 
-          let result = await mutateImportedItem(spawnArgs, pmRoot, description, opts.author);
+          let result = await write(spawnArgs, description);
           if (result.status !== 0 && !opts.typeOverride && isInvalidTypeValueError(result.stderr)) {
             // Better a task that says what it was than no item: Beads has types for its own tools, such as "molecule".
             console.error(`  note: the workspace has no type "${type}"; imported "${title}" as a Task with the tag ${typeTag(type)}`);
             spawnArgs[spawnArgs.indexOf("--type") + 1] = "Task";
             written = spawnArgs[tagsAt] = tagsWithType(spawnArgs[tagsAt], type);
-            result = await mutateImportedItem(spawnArgs, pmRoot, description, opts.author);
+            result = await write(spawnArgs, description);
           }
           if (result.status !== 0) {
             throw new Error(failureText(result, "pm create failed"));
@@ -1829,10 +1876,13 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           imported++;
         }
         if (beadId) beadToPm.set(beadId, pmId);
+        if (!existingPmId) writtenHere.add(pmId);
         itemsBefore.set(pmId, { ...afterImport(item, itemsBefore.get(pmId), pmId, written), ...closingAfter(closing, existing?.status === status) });
         touched.push({ beadId, pmId, upserted: Boolean(existingPmId), bead: item,
           links: [...blockers.map(id => ({ id, kind: "blocked_by" as const })), ...readLooseLinks(item)] });
       } catch (err: unknown) {
+        // Without the field no row can be written, so this is not the failure of one record.
+        if (registrationFailure !== undefined) throw registrationFailure;
         const msg = errorMessage(err);
         console.error(`Record ${i + 1}: ${existingPmId ? "update" : "create"} failed — ${msg}`);
         // A matched item still EXISTS even when its update failed. Record the
@@ -1885,17 +1935,17 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           edges += links.length;
           continue;
         }
+        unchanged.delete(entry.pmId);
         const depArgs = ["--path", pmRoot, "update", entry.pmId, "--no-extensions", "--author", opts.author];
         for (const link of added) depArgs.push("--dep", sourceDependency(link.pm!, opts.author, link.kind));
         for (const edge of removed) depArgs.push("--dep-remove", `id=${JSON.stringify(edge.id)},kind=blocked_by`);
-        const dep = await mutateImportedItem(depArgs, pmRoot, undefined, opts.author);
+        const dep = await write(depArgs);
         if (dep.status === 0) edges += links.length;
         else console.error(`  dep replace failed: ${entry.pmId}: ${dep.stderr?.trim()}`);
       } else {
         for (const link of links) {
-          const dep = await mutateImportedItem(
+          const dep = await write(
             ["--path", pmRoot, "update", entry.pmId, "--no-extensions", "--author", opts.author, "--dep", sourceDependency(link.pm!, opts.author, link.kind)],
-            pmRoot, undefined, opts.author,
           );
           if (dep.status === 0) edges++;
           else console.error(`  dep failed: ${entry.pmId} -> ${link.pm}: ${dep.stderr?.trim()}`);
@@ -1903,16 +1953,36 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       }
     }
 
-    for (const entry of parentEdits.values()) {
-      const parentId = resolveParentId(entry.bead.parent, beadToPm);
-      if (parentId) {
-        const parent = await mutateImportedItem(
-          ["--path", pmRoot, "update", entry.pmId, "--no-extensions", "--author", opts.author, "--parent", parentId],
-          pmRoot, undefined, opts.author,
-        );
-        if (parent.status === 0) parents++;
-        else console.error(`  parent failed: ${entry.pmId} -> ${parentId}: ${parent.stderr?.trim()}`);
+    // Every target is known now, and the final tree has no cycle. Each item moves straight to its parent as soon as that
+    // closes none in the tracker as it is at that moment, so no item is without a parent on the way.
+    const parentNow = new Map(relationshipItems.map(item => [item.id, withoutParent.has(item.id!) ? undefined : item.parent]));
+    const isBelow = (id: string | undefined, top: string) => {
+      const seen = new Set<string>();
+      for (let at = id; at !== undefined && !seen.has(at); at = parentNow.get(at)) { if (at === top) return true; seen.add(at); }
+      return false;
+    };
+    let waiting: Array<{ pmId: string; to: string }> = [];
+    for (const { pmId, bead } of parentEdits.values()) {
+      const to = resolveParentId(bead.parent, beadToPm);
+      if (to !== undefined && parentNow.get(pmId) === to) parents++;
+      else if (to !== undefined) waiting.push({ pmId, to });
+      else if ((bead.parent as string).trim()) {
+        unchanged.delete(pmId);
+        console.error(`  parent skipped: ${pmId}: no item was imported for ${bead.parent as string}`);
       }
+    }
+    for (let stuck = false; waiting.length > 0;) {
+      const left: typeof waiting = [];
+      for (const move of waiting) {
+        // A move that waits for one that failed is tried in the end, and pm says why it is refused.
+        if (!stuck && isBelow(move.to, move.pmId)) { left.push(move); continue; }
+        unchanged.delete(move.pmId);
+        const parent = await write(["--path", pmRoot, "update", move.pmId, "--no-extensions", "--author", opts.author, "--parent", move.to]);
+        if (parent.status === 0) { parentNow.set(move.pmId, move.to); parents++; }
+        else console.error(`  parent failed: ${move.pmId} -> ${move.to}: ${parent.stderr?.trim()}`);
+      }
+      stuck = left.length === waiting.length;
+      waiting = left;
     }
 
     // Report the SDK limitation after item and relationship mutations finish.
@@ -1945,13 +2015,14 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   }
 
   console.error(
-    `Imported ${imported}, updated ${updated}, skipped ${skipped}${filteredNote}, ` +
+    `Imported ${imported}, updated ${updated}${unchanged.size > 0 ? ` (${unchanged.size} already up to date)` : ""}, skipped ${skipped}${filteredNote}, ` +
       `linked ${edges} dependency edge(s), set ${parents} parent link(s)` +
       `${opts.preserveTimestamps ? `, timestamped ${timestamped}` : ""}${batchNote}.`,
   );
   return {
     imported,
     updated,
+    ...(unchanged.size > 0 ? { unchanged: unchanged.size } : {}),
     skipped,
     dependencies: edges,
     parents,

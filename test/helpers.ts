@@ -30,6 +30,7 @@ export async function harness(): Promise<ExtensionTestHarness> {
 
 export interface ImportResult {
   dryRun?: boolean;
+  unchanged?: number;
   wouldImport?: number;
   wouldSkip?: number;
   validateOnly?: boolean;

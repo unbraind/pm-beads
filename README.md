@@ -189,6 +189,11 @@ status that is already terminal (e.g. `closed`) is not re-sent (which would
 otherwise demand `--force`). Items imported with `--no-preserve-ids` have no
 stable key, so `--upsert` rejects that combination.
 
+An item that already has everything its record says is not written: its history, its
+parent and its `updated_at` stay as they are. Such items count as `updated`, and
+`unchanged` says how many they are; without one, the field is left out. If a file names
+an item twice, the rows after the first change of the item are written without this check.
+
 **Items of your own project** have no Beads id. `pm beads export` writes them with
 their pm id, and `--upsert` finds them again by it. You can export, edit the file
 and import it back. The time in `created_at` has to match, because a file of
