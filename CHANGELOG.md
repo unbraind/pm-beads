@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased
+## 2027.1.1 - 2027-01-01
 
 ### Fixed
 
 - Make the npm README executable from top to bottom ([pm-beads-mqot](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-mqot.toon))
 - Applying a reviewed plan records pm-beads although the project has a default author ([pm-beads-reviewed-plan-author](https://github.com/unbraind/pm-beads/blob/main/.agents/pm/issues/pm-beads-reviewed-plan-author.toon))
+
+### Dependencies
+
+- Bump jscpd ([#344](https://github.com/unbraind/pm-beads/pull/344))
+- Bump the pm-toolchain group with 4 updates ([#343](https://github.com/unbraind/pm-beads/pull/343))
 
 ## 2026.12.31 - 2026-12-31
 
