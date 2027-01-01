@@ -183,7 +183,7 @@ test("--upsert keeps the parent of an item whose new parent could not be importe
   const rows = (await exported()).map(row => row.id === plant ? { ...row, parent: "bd-new" } : row);
   t.mock.method(PmClient.prototype, "create", () => Promise.reject(new Error("the disk is full")));
   const result = await load([...rows, { id: "bd-new", title: "New epic", issue_type: "epic", status: "open" }], { upsert: true });
-  assert.equal(result.skipped, 1);
+  assert.deepEqual([result.skipped, result.unchanged], [1, rows.length - 1]);
   assert.ok(said.some(line => line.includes(`parent skipped: ${plant}`) && line.includes("bd-new")), said.join("\n"));
   assert.equal((await items()).find(item => item.id === plant)?.parent, epic);
 });

@@ -1966,7 +1966,10 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
       const to = resolveParentId(bead.parent, beadToPm);
       if (to !== undefined && parentNow.get(pmId) === to) parents++;
       else if (to !== undefined) waiting.push({ pmId, to });
-      else if ((bead.parent as string).trim()) console.error(`  parent skipped: ${pmId}: no item was imported for ${bead.parent as string}`);
+      else if ((bead.parent as string).trim()) {
+        unchanged.delete(pmId);
+        console.error(`  parent skipped: ${pmId}: no item was imported for ${bead.parent as string}`);
+      }
     }
     for (let stuck = false; waiting.length > 0;) {
       const left: typeof waiting = [];
