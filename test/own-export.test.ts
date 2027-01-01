@@ -49,7 +49,8 @@ test("upsert with a parent reads the complete tracker once for validation and pl
   const source = join(dir, "standalone.jsonl");
   writeFileSync(source, lines([{ id: epic, title: "Garden" }, ...rows]));
   reads.mock.resetCalls();
-  assert.equal((await runImport(ext, { args: [source], options: { "validate-only": true }, pmRoot: join(dir, "absent") })).valid, true);
+  const validation = await runImport(ext, { args: [source], options: { "validate-only": true }, pmRoot: join(dir, "absent") });
+  assert.deepEqual(validation, { validateOnly: true, records: 2, valid: true, issues: [] });
   assert.equal(reads.mock.callCount(), 0);
 });
 
