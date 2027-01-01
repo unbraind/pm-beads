@@ -160,6 +160,17 @@ test("--upsert reports a move that failed, and the move that waited for it", asy
   assert.deepEqual([now.get(plant), now.get(epic)], [epic, undefined]);
 });
 
+test("--upsert fails for a record whose parent cannot be taken away", async t => {
+  const { client, load, items, exported, said, epic, soil } = await project(t);
+  await client.update(soil, { parent: epic });
+  const row = (await exported()).find(({ id }) => id === soil)!;
+  const refusal = t.mock.method(PmClient.prototype, "update", () => Promise.reject(new Error("the disk is full")));
+  await assert.rejects(load([{ ...row, parent: "" }], { upsert: true }), /all 1 attempted record\(s\) failed/);
+  assert.equal(refusal.mock.callCount(), 1);
+  assert.ok(said.some(line => line.includes(`parent failed: ${soil} -> none`) && line.includes("the disk is full")), said.join("\n"));
+  assert.equal((await items()).find(item => item.id === soil)?.parent, epic);
+});
+
 test("--upsert does not count an item that it closes or links as unchanged", async t => {
   const { load, items, exported, epic, soil } = await project(t);
   const rows = await exported();
@@ -180,7 +191,7 @@ test("an update changes nothing only when every flag is known and its value is t
   ]) assert.ok(same(flags), flags.join(" "));
   for (const flags of [
     ["--title", "wall"], ["--type", "Task"], ["--priority", "2"], ["--tags", '["garden"]'], ["--unset", "parent"], ["--bead-id", "bd-1"],
-    ["--status", "open"], ["--note", "text=Seen"], ["--title", "Wall", "--body", "New"],
+    ["--tags", "[draft],garden"], ["--status", "open"], ["--note", "text=Seen"], ["--title", "Wall", "--body", "New"],
   ]) assert.ok(!same(flags), flags.join(" "));
   assert.ok(!same(["--tags", "garden"], { ...item, tags: undefined }));
 });

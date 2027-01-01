@@ -1968,7 +1968,12 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
         unchanged.delete(move.pmId);
         const parent = await write(["--path", pmRoot, "update", move.pmId, "--no-extensions", "--author", opts.author,
           ...(move.to === undefined ? ["--unset", "parent"] : ["--parent", move.to])]);
-        if (parent.status !== 0) { console.error(`  parent failed: ${move.pmId} -> ${move.to ?? "none"}: ${parent.stderr?.trim()}`); continue; }
+        if (parent.status !== 0) {
+          console.error(`  parent failed: ${move.pmId} -> ${move.to ?? "none"}: ${parent.stderr?.trim()}`);
+          // Taking a parent away is a change of the record itself, so the record was not imported.
+          if (move.to === undefined) { updated--; skipped++; failed++; }
+          continue;
+        }
         parentNow.set(move.pmId, move.to);
         if (move.to !== undefined) parents++;
       }

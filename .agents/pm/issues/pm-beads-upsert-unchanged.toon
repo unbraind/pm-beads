@@ -6,7 +6,7 @@ status: closed
 priority: 1
 tags: []
 created_at: "2027-01-01T17:57:18.590Z"
-updated_at: "2027-01-01T19:06:52.688Z"
+updated_at: "2027-01-01T19:21:22.319Z"
 closed_at: "2027-01-01T18:16:28.602Z"
 completed_at: "2027-01-01T18:16:28.602Z"
 author: claude-orchestrator
@@ -21,6 +21,6 @@ files[4]{path,scope}:
   test/own-export.test.ts,project
   texts.ts,project
 tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
-  node --test --test-name-pattern='--upsert (of an unchanged export|compares only)' test/own-export.test.ts,project,claude-orchestrator,"2027-01-01T17:57:27.542Z",local_mutation,fix/upsert-unchanged
+  node --test --test-name-pattern='^--upsert |an update changes nothing' test/own-export.test.ts,project,claude-orchestrator,"2027-01-01T19:21:22.277Z",local_mutation,fix/upsert-unchanged
 close_reason: "Importing an unchanged export sends no update, and with 3,688 items it takes 6 CPU seconds and changes no file of the tracker. Seven new tests cover unchanged and repeated rows, the order of moves, a failed move, closes and links. No existing test was changed."
 body: ""
