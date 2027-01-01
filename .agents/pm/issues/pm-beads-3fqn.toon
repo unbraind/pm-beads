@@ -1,0 +1,24 @@
+id: pm-beads-3fqn
+title: Profile and reduce Beads upsert work on large trackers
+description: Profile the README upsert workflow on a copy of the large public tracker with both output budgets. Keep mutation validation and compare outputs and resulting state before proposing a package change.
+type: Issue
+status: in_progress
+priority: 2
+tags: []
+created_at: "2027-01-01T16:48:56.434Z"
+updated_at: "2027-01-01T17:14:42.249Z"
+author: codex-agent
+comments[4]{created_at,author,text}:
+  "2027-01-01T16:49:08.514Z",codex-agent,"Baseline: build origin/main, warm the full upsert on a disposable copy, measure both host output budgets, then profile the package and SDK mutation path."
+  "2027-01-01T16:57:07.509Z",codex-agent,"Node CPU profiles and SDK call timings isolate a duplicate complete tracker read when Beads rows carry parents. A warmed preview spent 1.04 and 1.00 seconds on two complete reads, with 3.87 seconds total. Share the same certified rows across validation and planning. The full import exceeded 100 seconds. Standalone pm schema registration took 10.88 seconds on first registration and 1.35 seconds on repeat. The pm SDK alone took 1.37 seconds for 80 scalar updates. The host rejects universal output controls for this importer with exit 2."
+  "2027-01-01T17:06:48.819Z",codex-agent,"Packed versions matched stdout, stderr, and exit status on small and large trackers for preview, validation-only, update, skip, fail, filter, batch, and the host output-budget refusal. Large preview improved from 4.59 to 2.75 seconds, and validation-only from 4.72 to 2.67 seconds. Both full-file writes timed out at 100 seconds. The call-count test failed on main with two complete reads and passes with one. Focused linked tests passed 97 of 97, with typecheck, test typecheck, lint, duplication, and docstrings passing. The SDK mutation path is the same. In a separate fixture, history verification reported a record-hash mismatch and the importer accepted the edit on both versions. This pre-existing host behavior is a remaining integrity risk."
+  "2027-01-01T17:14:40.665Z",codex-agent,Review follow-up strengthens the standalone parent validation test to check both records and the empty issue list. The focused run passes. Orchestrator verification and closure remain pending. The full import still reaches the benchmark cap and the host integrity caveat is recorded in the PR.
+files[2]{path,scope}:
+  index.ts,project
+  test/own-export.test.ts,project
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  "PATH=\"$PWD/node_modules/.bin:$PATH\" node --test test/own-export.test.ts",project,180,codex-agent,"2027-01-01T16:57:10.159Z",local_mutation,fix/large-trackers
+  "PATH=\"$PWD/node_modules/.bin:$PATH\" node --test --experimental-test-coverage --test-coverage-include=index.ts test/own-export.test.ts test/import-paths.test.ts test/list-all-refusals.test.ts test/item-access.test.ts",project,240,codex-agent,"2027-01-01T17:02:28.598Z",local_mutation,fix/large-trackers
+docs[1]{path,scope}:
+  README.md,project
+body: ""

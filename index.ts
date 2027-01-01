@@ -1332,7 +1332,16 @@ export async function validateBeadsImportText(
   file?: string,
   imports: (item: BeadsItem) => boolean = () => true,
 ): Promise<ValidationReport> {
+  return (await inspectBeadsImportText(raw, pmRoot, file, imports)).report;
+}
 
+/** Keep the complete tracker rows read for parent validation available to import planning. */
+async function inspectBeadsImportText(
+  raw: string,
+  pmRoot: string | undefined,
+  file: string | undefined,
+  imports: (item: BeadsItem) => boolean,
+): Promise<{ report: ValidationReport; workspaceItems?: PmItem[] }> {
   // Cross-check dependency edges against bead ids already in the workspace so
   // a reference that resolves at import time (a prior import) stays a warning,
   // not a hard error — same semantics as `pm beads validate`.
@@ -1344,20 +1353,22 @@ export async function validateBeadsImportText(
   const workspaceBeadIds = pmRoot ? await readWorkspaceBeadIds(pmRoot) : undefined;
 
   const report = validateBeadsText(raw, file, workspaceBeadIds, imports);
+  let workspaceItems: PmItem[] | undefined;
   // A lost edge says nothing about the parents, so both are reported together.
   if (report.issues.every(issue => issue.severity !== "error" || issue.code === "unsupported_blocks")) {
     const rows = raw.split("\n").filter(line => line.trim()).map(line => withParent(JSON.parse(line) as BeadsItem));
     const live = withoutDeleted(rows);
     const parentIds = new Set(workspaceBeadIds);
     if (pmRoot && live.some(row => row.parent !== undefined) && existsSync(pmRoot)) {
-      for (const item of await readWorkspaceItems(pmRoot, true)) parentIds.add(item.id!);
+      workspaceItems = await readInitializedWorkspaceItems(pmRoot);
+      for (const item of workspaceItems ?? []) parentIds.add(item.id!);
     }
     try { assertBeadsParentGraph(live, parentIds); }
     catch (error) {
       report.valid = false; report.issues.push({ line: 0, severity: "error", ...beadsParentRefusalIssue(error) });
     }
   }
-  return report;
+  return { report, workspaceItems };
 }
 
 // Fail-fast import gate: structurally validate the whole file (same rules as
@@ -1453,10 +1464,10 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   // an import on a single command.
   if (opts.validateOnly) {
     const source = dialectText ?? readFileOrThrow(filePath);
-    const report = await validateBeadsImportText(source, pmRoot, resolve(filePath), imports);
+    const { report, workspaceItems } = await inspectBeadsImportText(source, pmRoot, resolve(filePath), imports);
     const records = withoutDeleted(parseBeadsText(source, opts.preserveIds));
     if (report.valid && records.some(row => row.parent !== undefined)) {
-      const items = await readWorkspaceItems(pmRoot, true);
+      const items = workspaceItems ?? [];
       const existing = opts.upsert ? buildBeadIndex(items) : new Map<string, ExistingBeadItem>();
       const legacy = new Set(items.filter(item => item.bead_id === undefined && legacyBeadIdentity(item.description)).map(item => item.id));
       try { assertImportParentGraph(records, items, existing, legacy, opts); }
@@ -1481,7 +1492,8 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
 
   // Authoritative fail-fast gate: abort on structural errors before ANY write.
   const sourceText = dialectText ?? readFileOrThrow(filePath);
-  assertBeadsReportImportable(await validateBeadsImportText(sourceText, pmRoot, resolve(filePath), imports));
+  const { report, workspaceItems } = await inspectBeadsImportText(sourceText, pmRoot, resolve(filePath), imports);
+  assertBeadsReportImportable(report);
 
   const absolutePath = resolve(filePath);
   console.error(`Parsing Beads JSONL from: ${absolutePath}`);
@@ -1510,7 +1522,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   const ownIds = new Set(importing.map(item => scalarString(item.id)));
   const namesWorkspaceItem = opts.dryRun !== true && importing.some(item => extractBlockerIds(item).some(id => !ownIds.has(id)));
   const relationshipItems = opts.upsert || namesWorkspaceItem || records.some(item => item.parent !== undefined)
-    ? await readWorkspaceItems(pmRoot) : [];
+    ? workspaceItems ?? await readWorkspaceItems(pmRoot) : [];
   const existingItems = opts.upsert ? relationshipItems : [];
   const existingIndex = opts.upsert
     ? buildBeadIndex(existingItems)
@@ -2240,16 +2252,20 @@ export function buildBeadsFromWorkspace(
   return buildBeadsFromItems(readPmItems(pmRoot, spawn), opts);
 }
 
-/** Read certified SDK rows; optional read-only checks tolerate uninitialized trackers, while imports retain the legacy CLI fallback. */
-async function readWorkspaceItems(pmRoot: string, optional = false): Promise<PmItem[]> {
+/** Read certified SDK rows when the root contains an initialized tracker. */
+async function readInitializedWorkspaceItems(pmRoot: string): Promise<PmItem[] | undefined> {
   try { await assertInitializedTracker(pmRoot); }
   catch (error) {
     if (!(error instanceof PmCliError) || error.exitCode !== EXIT_CODE.NOT_FOUND) throw error;
-    if (optional) return [];
-    return readPmItems(pmRoot);
+    return undefined;
   }
   const { items } = await trackerClient(pmRoot).listAllComplete({ includeBody: true }), statusOf = await beadsStatuses(pmRoot);
   return (items as PmItem[]).map((item) => ({ ...item, status: statusOf(item.status) }));
+}
+
+/** Preserve the legacy CLI fallback for commands that require tracker rows. */
+async function readWorkspaceItems(pmRoot: string): Promise<PmItem[]> {
+  return await readInitializedWorkspaceItems(pmRoot) ?? readPmItems(pmRoot);
 }
 
 /** Translate certified rows without making assumptions about their addressing or storage. */
