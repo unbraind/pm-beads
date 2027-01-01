@@ -1551,7 +1551,8 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
   // Parents and dependencies can also name items of the workspace.
   const importing = records.filter(imports);
   const ownIds = new Set(importing.map(item => scalarString(item.id)));
-  const namesWorkspaceItem = opts.dryRun !== true && importing.some(item => extractBlockerIds(item).some(id => !ownIds.has(id)));
+  const namesWorkspaceItem = opts.dryRun !== true && importing.some(item =>
+    [...extractBlockerIds(item), ...readLooseLinks(item).map(link => link.id)].some(id => !ownIds.has(id)));
   const relationshipItems = opts.upsert || namesWorkspaceItem || records.some(item => item.parent !== undefined)
     ? workspaceItems ?? await readWorkspaceItems(pmRoot) : [];
   const existingItems = opts.upsert ? relationshipItems : [];
