@@ -81,8 +81,8 @@ export function textFields(item: PmItem, id: string | undefined): Partial<BeadsI
   };
 }
 
-/** Read the value of `--tags` in both of its forms. */
-function tagList(tags: string): string[] {
+/** Read the value of `--tags`, which can be a JSON array or a list with commas. */
+export function tagList(tags: string): string[] {
   return tags.trim().startsWith("[") ? JSON.parse(tags) as string[] : tags.split(",");
 }
 

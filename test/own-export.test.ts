@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
+import { changesNothing, type PmItem } from "../index.ts";
 import { harness, runImport } from "./helpers.ts";
 import { lines, roundTrip } from "./support/round-trip.ts";
 
@@ -129,4 +130,18 @@ test("--upsert compares only the first row of an item, and still moves parents",
   await load(rows.map(other => other.id === plant ? { ...other, parent: "" } : other.id === epic ? { ...other, parent: plant } : other), { upsert: true });
   const now = new Map((await items()).map(item => [item.id, item.parent]));
   assert.equal(now.get(plant), undefined); assert.equal(now.get(epic), plant);
+});
+
+test("an update changes nothing only when every flag is known and its value is there already", () => {
+  const item = { id: "demo-1", title: "Wall", type: "Issue", status: "open", priority: 1, tags: ["path", "garden"], parent: "demo-2" } as PmItem;
+  const same = (flags: string[], before = item) => changesNothing(["--path", "/tracker", "--json", "update", "demo-1", "--no-extensions", "--author", "kim", ...flags], before);
+  for (const flags of [
+    [], ["--title", "Wall", "--type", "issue", "--priority", "1"], ["--tags", '["garden","path"]'], ["--tags", "garden,path"],
+    ["--unset", "deadline"], ["--unset", "acceptance-criteria"], ["--description", ""],
+  ]) assert.ok(same(flags), flags.join(" "));
+  for (const flags of [
+    ["--title", "wall"], ["--type", "Task"], ["--priority", "2"], ["--tags", '["garden"]'], ["--unset", "parent"], ["--bead-id", "bd-1"],
+    ["--status", "open"], ["--note", "text=Seen"], ["--title", "Wall", "--body", "New"],
+  ]) assert.ok(!same(flags), flags.join(" "));
+  assert.ok(!same(["--tags", "garden"], { ...item, tags: undefined }));
 });

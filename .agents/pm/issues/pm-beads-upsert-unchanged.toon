@@ -6,7 +6,7 @@ status: closed
 priority: 1
 tags: []
 created_at: "2027-01-01T17:57:18.590Z"
-updated_at: "2027-01-01T18:16:28.626Z"
+updated_at: "2027-01-01T19:01:03.048Z"
 closed_at: "2027-01-01T18:16:28.602Z"
 completed_at: "2027-01-01T18:16:28.602Z"
 author: claude-orchestrator
@@ -15,10 +15,11 @@ repro_steps: "Create two tasks, one with the other as parent. Run pm beads expor
 resolution: "A row whose fields all have their value already is not written, a parent that stays is not cleared, and the identity field is registered only before the first write. The result counts such items as unchanged."
 expected_result: The history stays as it is.
 actual_result: "No new record, no schema change, and the same updated_at."
-files[3]{path,scope}:
+files[4]{path,scope}:
   index.ts,project
   README.md,project
   test/own-export.test.ts,project
+  texts.ts,project
 tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-name-pattern='--upsert (of an unchanged export|compares only)' test/own-export.test.ts,project,claude-orchestrator,"2027-01-01T17:57:27.542Z",local_mutation,fix/upsert-unchanged
 close_reason: "Importing an unchanged export of three items twice leaves the history of the child at the same length, and no update is sent. With 3,688 items the import takes 6 CPU seconds and changes no file of the tracker. All 626 tests pass."

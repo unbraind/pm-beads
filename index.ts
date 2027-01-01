@@ -41,7 +41,7 @@ import { registerReconcileCommands } from "./reconcile.ts";
 export * from "./reconcile.ts";
 import { BEADS_NATIVE_FIELDS, registerSidecarCommands } from "./sidecar.ts";
 import { closingAfter, closingArgs, closingFields, closingOf, closingText, type Closing } from "./closing.ts";
-import { TEXT_FIELDS, afterImport, deletedIds, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, withoutLinksTo, type Remark } from "./texts.ts";
+import { TEXT_FIELDS, afterImport, deletedIds, isDeleted, tagsWithType, textArgs, textFields, typeFromTags, typeTag, unreadFields, withoutDeleted, withoutLinksTo, type Remark, tagList } from "./texts.ts";
 export * from "./sidecar.ts";
 import { registerTransferCommands } from "./transfer.ts";
 export * from "./transfer.ts";
@@ -1422,8 +1422,7 @@ export function changesNothing(args: readonly string[], before: PmItem): boolean
     // An export writes "issue" for the type "Issue", and pm finds types without regard to case.
     else if (field === "type") { if (before.type?.toLowerCase() !== value.toLowerCase()) return false; }
     else if (field === "tags") {
-      let tags: unknown; try { tags = JSON.parse(value); } catch { return false; }
-      if (!Array.isArray(tags) || JSON.stringify([...tags].sort()) !== JSON.stringify([...before.tags ?? []].sort())) return false;
+      if (JSON.stringify(tagList(value).sort()) !== JSON.stringify([...before.tags ?? []].sort())) return false;
     } else if (!PLAIN_FIELDS.has(field) || String(item[field] ?? "") !== value) return false;
   }
   return true;
@@ -1781,7 +1780,7 @@ async function runImport(filePath: string | undefined, pmRoot: string, opts: Imp
           // The parents that stay are part of the final tree, which has no cycle, so they cannot close one in between.
           const parentBefore = parentNow.has(existingPmId) ? parentNow.get(existingPmId) : before?.parent;
           const parentAfter = typeof item.parent === "string" && item.parent.trim()
-            ? resolveParentId(item.parent, beadToPm) ?? existingFor({ id: item.parent.trim() } as BeadsItem)?.pmId : undefined;
+            ? resolveParentId(item.parent, beadToPm) : undefined;
           const parentStays = parentAfter === parentBefore;
           appendPlanningArgs(updArgs, item, true, parentStays);
           if (typeof item.parent === "string") parentNow.set(existingPmId, parentStays ? parentBefore : undefined);
