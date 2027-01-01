@@ -743,7 +743,8 @@ function unlistedBlocks(rows: Array<{ line: number; item: BeadsItem }>, imports:
  * unknown status strings, duplicate ids.
  *
  * When `workspaceBeadIds` is supplied (the bead ids already present in the
- * current pm workspace, recovered from structured identity or a legacy suffix),
+ * current pm workspace, recovered from structured identity or a legacy suffix,
+ * and the pm ids of its items),
  * dangling references are cross-checked against the workspace: an edge that is
  * not defined in the file BUT exists in the workspace is downgraded from an
  * error to a `cross_workspace_dependency` warning (it resolves at import time),
@@ -909,9 +910,10 @@ export function validateBeadsText(
  * @returns One narrowed item per row.
  */
 export function metadataToPmItems(
-  metas: Array<{ bead_id?: unknown; description?: unknown; body?: unknown }>,
+  metas: Array<{ id?: string; bead_id?: unknown; description?: unknown; body?: unknown }>,
 ): PmItem[] {
   return metas.map((meta) => ({
+    ...(meta.id === undefined ? {} : { id: meta.id }),
     bead_id: meta.bead_id === undefined ? undefined : typeof meta.bead_id === "string" ? meta.bead_id : "",
     description: typeof meta.description === "string" ? meta.description : undefined,
     body: typeof meta.body === "string" ? meta.body : undefined,
@@ -936,7 +938,7 @@ export function describeRepairFailure(repair: {
   return repair.error?.message || repair.stderr?.trim() || `exit ${repair.status ?? "unknown"}`;
 }
 
-/** Collect the bead ids of the items already in a workspace. Returns `undefined` only when
+/** Collect the ids by which a file can name the items already in a workspace: Beads ids and pm ids. Returns `undefined` only when
  * the path holds no tracker, which is the one case where the cross-check is skipped; a
  * tracker that exists but cannot be read falls back to the CLI read and, if that fails
  * too, throws rather than passing an empty set off as the workspace. */
@@ -972,6 +974,8 @@ async function readWorkspaceBeadIds(pmRoot: string): Promise<Set<string> | undef
   for (const item of items) {
     const beadId = normalizeBeadKey(decodeBeadId(item));
     if (beadId) ids.add(beadId);
+    // An export names an item of this project by its pm id, and the import links to it by that id too.
+    if (item.id) ids.add(item.id);
   }
   return ids;
 }

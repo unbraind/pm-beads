@@ -1,0 +1,25 @@
+id: pm-beads-own-blockers
+title: An exported row cannot come back alone when another item of the project blocks it
+description: "pm beads validate and pm beads import refuse a file with one exported item whose blocker is an item of the same project and not in the file. The message says that the blocker is not in the workspace, although it is. The check knows only Beads ids; an export names own items by their pm id, and the import links by it."
+type: Issue
+status: closed
+priority: 2
+tags: []
+created_at: "2027-01-01T20:17:37.656Z"
+updated_at: "2027-01-01T20:17:44.748Z"
+closed_at: "2027-01-01T20:17:44.726Z"
+completed_at: "2027-01-01T20:17:44.726Z"
+author: claude-orchestrator
+acceptance_criteria: "A file with one exported row can be validated and imported when its blocker exists in the tracker, with a warning that the blocker is not in the file. A blocker that exists nowhere is still refused."
+repro_steps: "Create two tasks, make one block the other, run pm beads export --output items.jsonl, keep only the blocked row and run pm beads import items.jsonl --upsert."
+resolution: "The check of the blockers knows the pm ids of the items in the workspace too, like the check of the parents."
+expected_result: The row is imported and keeps its blocker.
+actual_result: "One warning that the blocker is not in the file, and the item keeps its dependency."
+files[3]{path,scope}:
+  index.ts,project
+  README.md,project
+  test/own-export.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-name-pattern='one exported row comes back' test/own-export.test.ts,project,claude-orchestrator,"2027-01-01T20:17:43.446Z",local_mutation,fix/own-blockers
+close_reason: "A new test validates and imports one exported row whose blocker is not in the file, and refuses a blocker that exists nowhere. 578 tests about validation and own items pass."
+body: ""

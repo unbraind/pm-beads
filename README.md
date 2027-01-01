@@ -212,7 +212,8 @@ zero exit.
 
 By default the dangling-dependency check also cross-references the **current pm
 workspace**: a dependency that is not defined in the file but already exists in
-the workspace (from a prior import, matched on its `bead_id` metadata) is
+the workspace (from a prior import, matched on its `bead_id` metadata, or an item of
+your own project, matched on its pm id) is
 downgraded from an error to a `cross_workspace_dependency` warning, since it
 will resolve at import time. A dependency present in neither the file nor the
 workspace stays a hard error. The workspace is read via the SDK item-store

@@ -212,3 +212,16 @@ test("an update changes nothing only when every flag is known and its value is t
   ]) assert.ok(!same(flags), flags.join(" "));
   assert.ok(!same(["--tags", "garden"], { ...item, tags: undefined }));
 });
+
+test("one exported row comes back although the item that blocks it is not in the file", async t => {
+  const { load, items, exported, soil, plant } = await project(t);
+  const row = (await exported()).find(({ id }) => id === plant)!;
+  const checked = await load([row], { "validate-only": true }) as { valid?: boolean; issues?: { severity: string; code: string }[] };
+  assert.equal(checked.valid, true);
+  assert.deepEqual(checked.issues?.map(({ severity, code }) => [severity, code]), [["warning", "cross_workspace_dependency"]]);
+  await load([{ ...row, title: "Plant red roses" }], { upsert: true });
+  const edited = (await items()).find(item => item.id === plant);
+  assert.equal(edited?.title, "Plant red roses");
+  assert.deepEqual(edited?.dependencies?.map(({ id, kind }) => [id, kind]), [[soil, "blocked_by"]]);
+  await assert.rejects(load([{ ...row, dependencies: [{ issue_id: plant, depends_on_id: "demo-nowhere", type: "blocks" }] }], { upsert: true }), /dangling_dependency/);
+});
