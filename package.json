@@ -52,7 +52,7 @@
     "@types/node": "26.6.12",
     "@unbrained/pm-cli": "2026.12.28",
     "eslint": "10.17.0",
-    "jscpd": "5.4.4",
+    "jscpd": "5.5.0",
     "pm-changelog": "2026.12.28",
     "pm-github": "2026.12.28",
     "pm-ops": "2026.12.28",
