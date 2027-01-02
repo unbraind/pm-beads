@@ -3010,7 +3010,7 @@ const defineItemField = <TField extends SchemaFieldDefinition>(field: TField): T
 
 export default defineExtension({
   name: "pm-beads",
-  version: "2027.1.1",
+  version: "2027.1.2",
 
   activate(host: ExtensionApi) {
     const api = commandsWithPackageTypes(host);
