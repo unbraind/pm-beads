@@ -27,7 +27,7 @@ const results: { launcher: string; rows: number; cycleEdges: number; candidates:
 try {
   const { packed, artifact, digest } = await pack(root);
   for (const file of ["dist/repair.js", "dist/repair.d.ts", "dist/json-source.js", "examples/dependency-error-repair-packets.md"]) assert(packed.files.some(entry => entry.path === file));
-  const host = "@unbrained/pm-cli@2026.10.28";
+  const host = "@unbrained/pm-cli@2026.11.23";
   await writeFile(join(scratch, "source.jsonl"), ' {"id":"a","title":"A","foreign_revision":9007199254740993,"zero":-0,"overflow":1e400,"decimal":0.12345678901234567890123456789,"dup":1,"dup":2,"dependencies":["b"] }\r\n{"id":"b","title":"B","dependencies":["c"]}\r\n{"id":"c","title":"C","dependencies":["a"]}\r\n');
   await exercise(host, artifact, accept);
   assert.equal(await hashArtifact(artifact), digest);

@@ -83,7 +83,7 @@ const results: { launcher: string; fields:number; formats:number; sdkResolved: b
 try {
   const { packed, artifact, digest } = await pack(root);
   for (const file of ["dist/forecast.js", "dist/forecast.d.ts", "dist/snapshot-schema.js", "examples/dialect-conversion-forecasts.md"]) assert(packed.files.some(entry => entry.path === file));
-  const host = "@unbrained/pm-cli@2026.10.28";
+  const host = "@unbrained/pm-cli@2026.11.23";
   await writeFile(join(scratch,"source.jsonl"),JSON.stringify({schema:1,producer:"packed/v1",fields:[{name:"id",kind:"text"},{name:"title",kind:"text"},{name:"vendor",kind:"json"},{name:"status",kind:"text"}]}));
   await exercise(host, artifact, accept);
   assert.equal(await hashArtifact(artifact), digest);
