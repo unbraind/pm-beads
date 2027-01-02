@@ -417,8 +417,8 @@ filter leaves out need not list it.
 
 ## Three-way snapshot reconciliation
 
-Requires pm CLI/SDK 2026.10.15 or newer for certified corpus reads and durable
-transactions.
+Requires pm CLI/SDK 2026.11.23 or newer for certified corpus reads, durable
+transactions, and reads inside a command that another program starts through the SDK.
 
 `pm beads reconcile` compares a complete incoming Beads snapshot with its last
 acknowledged external snapshot and the live tracker. Unlike `import --upsert`, it
